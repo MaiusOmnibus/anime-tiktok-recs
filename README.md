@@ -1,0 +1,101 @@
+# Anime TikTok Recommendation Image Generator
+
+Give it a topic and it researches the anime, checks their details against AniList (and
+MyAnimeList via Jikan when that is reachable), collects real episode screenshots and picks
+the best two for each show. It then renders 1080×1440 images, writes the TikTok caption
+and hashtags, and stages everything for Google Drive.
+
+```bash
+pip install -r requirements.txt          # plus ffmpeg for local video sources
+python -m anime_tiktok topic "5 underrated isekai anime"
+python -m anime_tiktok topic "3 anime like Sonny Boy"
+python -m anime_tiktok topic "4 best 90s mecha anime"
+python -m anime_tiktok titles "Sonny Boy" "Odd Taxi" --topic "2 mind-bending anime"
+python -m anime_tiktok history
+python -m anime_tiktok mark-posted "2026-12-19 - 5 underrated isekai anime"
+```
+
+## What happens for a topic
+
+1. **Parse the topic**: count, mode (underrated / popular / best / recent / "like X"),
+   AniList genres and tags (isekai, time loop, cyberpunk…), and decades or years.
+2. **Research** with AniList filters. Underrated means a score of at least 68 and
+   popularity under 70k. Tags must have a rank of at least 75, so the topic is central to
+   the show and not incidental. The pipeline skips sequels, movies, OVAs, adult titles,
+   shows with fewer than 4 episodes, any anime or franchise already in `data/history.json`,
+   and shows without at least 10 screenshot candidates. Results are sorted by tag
+   relevance plus score.
+3. **Verify** the English title, released episode count (for an airing show, the episodes
+   aired so far), primary genre, year and status. The episode count is for that single
+   AniList entry, so sequels and spin-offs are never added to it. Jikan/MAL is a
+   cross-check, and any mismatch is written to the info JSON as a warning.
+4. **Collect at least 10 candidates**:
+   * `local_videos/<AniList id or title>/*.mkv|mp4…`: video you own or are allowed to use.
+     FFmpeg samples frames from the middle 65% of each episode, skipping the opening and
+     ending. This gives native-resolution stills and is the best-quality option.
+   * Official episode thumbnails published by Crunchyroll, as linked from AniList's
+     `streamingEpisodes` and MAL's episode list. These are real frames from the episodes,
+     not posters, key art, manga panels, fan art or AI images. Provenance is the
+     verification: each URL is listed under that exact AniList/MAL id.
+5. **Analyse and select**:
+   * Rejects frames that are too dark (title cards), flat (transitions), blurry, have
+     burned-in subtitles, or are letterboxed.
+   * Spoiler guard: nothing from the final 25% of the series.
+   * Removes near-duplicate scenes with a perceptual hash.
+   * Scores sharpness, colour, contrast, exposure, detected character faces (anime face
+     cascade) and an early-episode bias.
+   * Chooses the best pair and order so that no character's eyes sit under the title text.
+6. **Render**:
+   * Each still is cropped to exactly 1080×720 without stretching. The crop window follows
+     detected faces, or visual saliency when there are none, and black bars are removed.
+   * Low-resolution sources are upscaled with Lanczos plus a light unsharp mask.
+   * The title uses Anton (SIL OFL), uppercase white with a black outline and soft shadow,
+     centred on the seam. It auto-shrinks and wraps to 2–3 balanced lines for long titles.
+   * `N EPISODES • GENRE` goes underneath.
+7. **Caption**: a hook, a numbered list using only verified data, a call to action, and up
+   to 18 hashtags.
+8. **Drive**: everything is written to `output/Anime TikTok Content/…`, which mirrors the
+   Drive layout, then uploaded and checked by md5.
+
+## Drive layout
+
+```
+Anime TikTok Content/
+  Finished Images/<date - topic>/01_Sonny_Boy_12_Episodes_SciFi.png …
+  Original Screenshots/<date - topic>/<Title>/selected_*.jpg, sources.json, candidates/
+  Reference Templates/layout_template.png
+  Anime Information/<date - topic>/<Title>.json, caption.txt, project.json
+  Ready to Post/<date - topic>/ images + caption.txt
+  Already Posted/            ← `mark-posted` moves the project folder here
+```
+
+`sources.json` records, for each selected screenshot, the source URL, episode, which
+database listed it, its score, and a permission note. It also lists every candidate with
+the reason it was rejected.
+
+## Google Drive backends (`--backend` or `ANIME_TIKTOK_DRIVE_BACKEND`)
+
+| backend    | setup |
+|------------|-------|
+| `api`      | Create an OAuth client of type "Desktop app" in Google Cloud Console with the Drive API enabled. Save it as `credentials/client_secret.json`, then run `python -m anime_tiktok drive-auth` and follow the two steps. The scope is `drive.file`, so the tool only sees files it created. A `credentials/service_account.json` also works. |
+| `local`    | Install Google Drive for desktop and set `ANIME_TIKTOK_DRIVE_SYNC_DIR="/path/to/My Drive"`. |
+| `manifest` | Default. Writes `upload_manifest.json` (files, target folders, md5 and sha256) so an assistant with an authorised Google Drive connector can do the upload. |
+
+## Copyright and site rules
+
+* Only database APIs (AniList GraphQL, Jikan) and the image URLs they return are fetched.
+  Streaming pages are never scraped. Requests are rate-limited (AniList at most 75/min,
+  Jikan at most 1/s), with retries and backoff.
+* Screenshots stay the property of their rights holders. The images are meant for
+  commentary or recommendation use, so review the permission note in `sources.json`
+  before any monetised use.
+* Fonts and models: Anton (SIL Open Font License), lbpcascade_animeface (MIT, nagadomi).
+
+## Known limits
+
+* Crunchyroll thumbnails are 640×360, so each half is upscaled about 2×. For crisper
+  output, put licensed episode files in `local_videos/`; they are used first.
+* Anime with no streaming thumbnails on AniList (and no local video) are skipped in topic
+  mode. Adding local video makes them eligible.
+* Primary genre: AniList lists genres alphabetically, so the label shown is the topic's
+  genre when the show has it, otherwise the most specific genre the show has.

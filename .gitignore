@@ -1,0 +1,7 @@
+credentials/
+output/
+local_videos/
+data/cache/
+__pycache__/
+*.pyc
+assets/fonts/Montserrat.ttf

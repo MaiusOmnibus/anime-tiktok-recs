@@ -1,0 +1,8 @@
+Pillow>=10
+numpy>=1.26
+opencv-python-headless>=4.8,<5   # 4.x keeps CascadeClassifier (used for anime face detection)
+imagehash>=4.3
+requests>=2.31
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.1
+# System: ffmpeg/ffprobe (only needed for local video sources)
