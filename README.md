@@ -99,3 +99,6 @@ the reason it was rejected.
   mode. Adding local video makes them eligible.
 * Primary genre: AniList lists genres alphabetically, so the label shown is the topic's
   genre when the show has it, otherwise the most specific genre the show has.
+
+## Daily automation
+See [DAILY_RUN.md](DAILY_RUN.md) for the steps the daily scheduled task follows.
