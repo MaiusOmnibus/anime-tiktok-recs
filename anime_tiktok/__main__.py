@@ -2,6 +2,7 @@
 
   python -m anime_tiktok topic "5 underrated isekai anime" [--backend api|local|manifest]
   python -m anime_tiktok titles "Sonny Boy" "Odd Taxi" --topic "2 mind-bending anime"
+  python -m anime_tiktok short "2026-12-19 - 5 underrated isekai anime"
   python -m anime_tiktok history
   python -m anime_tiktok mark-posted "2026-12-19 - 5 underrated isekai anime"
   python -m anime_tiktok drive-auth [--url REDIRECTED_URL]
@@ -30,6 +31,8 @@ def main(argv=None):
     ti.add_argument("--topic", default=None)
     ti.add_argument("--backend", default=default_backend, choices=["api", "local", "manifest"])
 
+    sh = sub.add_parser("short", help="make a vertical YouTube Shorts video from a project's cards")
+    sh.add_argument("project")
     sub.add_parser("history", help="list previously used anime")
     mp = sub.add_parser("mark-posted", help="move a project from Ready to Post to Already Posted")
     mp.add_argument("project")
@@ -48,6 +51,9 @@ def main(argv=None):
         topic = a.topic or (a.titles[0] if len(a.titles) == 1 else f"{len(a.titles)} anime recommendations")
         res = pipeline.run_titles(a.titles, topic, a.backend)
         print(json.dumps({k: v for k, v in res.items() if k != "caption"}, indent=2, ensure_ascii=False))
+    elif a.cmd == "short":
+        from . import video
+        print(video.build(a.project))
     elif a.cmd == "history":
         for e in history.load():
             print(f"{e['date']}  {e['title']:<45} {e['project']}  {'posted ' + e['posted'] if e.get('posted') else ''}")
