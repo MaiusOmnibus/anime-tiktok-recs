@@ -12,7 +12,7 @@ def _clauses(clip):
     """Short phrases that read well alone."""
     for s in clip["sentences"]:
         q = is_question(s)
-        pieces = re.split(r"(?<=[,;:.])\s+|\s+(?=(?:and|but|because|that we|when you|which|so that|as much)\b)", s)
+        pieces = re.split(r"(?<=[,;:.])\s+|\s+(?=(?:and|but|because|that we|that you|that you'd|during|when you|which|so that|as much)\b)", s)
         for i, p in enumerate(pieces):
             p = LEAD.sub("", p.strip()).strip(" ,;:.?!")
             # "the thing I miss most from Earth" sits inside a longer clause: start at the strong part
@@ -42,19 +42,28 @@ def hook(clip, max_words=9):
     return best[0].upper() + best[1:]
 
 
-def write(clip, video, hook_text, doc_freq: Counter | None = None):
+PLAIN = set("""different people first last next second during whatever little around another person someone everyone maybe probably especially
+today year years month months week weeks days time times part place question moments moment land feel told heard called used using""".split())
+
+
+def write(clip, video, hook_text):
     """Title, description and hashtags."""
     title = clip.get("llm_title") or hook_text.rstrip(".").rstrip()
     names = Counter()
+    dull = STOP | PLAIN | {"talks", "interview", "episode", "podcast", "full", "video"}
+    subject = [n for n in (norm(w) for w in (video.get("title") or "").split()) if len(n) > 4 and n not in dull][:2]
     for s in clip["sentences"]:
         ws = s.split()
         for i, w in enumerate(ws):
             n = norm(w)
-            if n and n not in STOP and len(n) > 3 and "'" not in n:
+            short = w.strip(".,?!:;")
+            if n and n not in STOP | PLAIN and (len(n) > 3 or len(n) > 1 and short.isupper()) and "'" not in n and not n.endswith("ly"):
                 names[n] += 2.0 if i and w[0].isupper() else 1.0 + 0.1 * min(len(n), 8)
-    topics = [w for w, _ in names.most_common(5)]
+    topics = [w for w, _ in names.most_common(3)] + subject
     tags = list(dict.fromkeys([re.sub(r"\W", "", t) for t in topics] + ["shorts", "clips", "fyp"]))[:8]
     best = max(clip["sentences"], key=lambda s: len(CONTRAST.findall(s)) + sum(norm(w) in EMOTION for w in s.split()) - 0.02 * len(s.split()))
+    if is_question(clip["sentences"][0]):
+        best = clip["sentences"][0]                   # the question says what the clip is about
     lines = [LEAD.sub("", best).strip()]
     lines[0] = lines[0][:1].upper() + lines[0][1:]
     if video.get("title"):

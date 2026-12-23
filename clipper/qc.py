@@ -54,17 +54,20 @@ def check(path, plan, clip, video, st, others=()) -> dict:
     media.extract_audio(path, tmp)
     x, _ = media.read_wav(tmp)
     Path(tmp).unlink()
-    cap = [(norm(w["w"]), tl.to_out(w["s"] + plan["caption_shift"])) for w in plan["words"] if norm(w["w"])]
-    heard = [(norm(w["w"]), w["s"]) for w in transcribe.transcribe(x, {**st, "replacements": st["replacements"]}) if norm(w["w"])]
+    # "freeze-dried" and "freeze dried" are the same speech, so hyphens are split; only first parts are timed
+    split = lambda ws, at: [(norm(t), at(w) if k == 0 else None) for w in ws for k, t in enumerate(w["w"].replace("-", " ").split()) if norm(t)]
+    cap = split(plan["words"], lambda w: tl.to_out(w["s"] + plan["caption_shift"]))
+    heard = split(transcribe.transcribe(x, st), lambda w: w["s"])
     match, pairs, _ = _align([c[0] for c in cap], [h[0] for h in heard])
-    off = np.array([heard[b][1] - cap[a][1] for a, b in pairs]) if pairs else np.array([9.0])
+    timed = [heard[b][1] - cap[a][1] for a, b in pairs if heard[b][1] is not None and cap[a][1] is not None]
+    off = np.array(timed or [9.0])
     med, p90 = float(np.median(off)), float(np.percentile(np.abs(off), 90))
     add("subtitle timing", grade(abs(med) < 0.12 and p90 < 0.3, abs(med) < 0.2), f"median offset {med * 1000:+.0f} ms, 90% within {p90 * 1000:.0f} ms")
     if abs(med) >= 0.12:
         fix["caption_shift"] = plan["caption_shift"] + med
     doubtful = []
     if st["language"] == "en":
-        other = [t for t in (norm(w) for w in transcribe.second_opinion(x).split()) if t]
+        other = [t for t in (norm(w) for w in transcribe.second_opinion(x).replace("-", " ").split()) if t]
         ref = [c[0] for c in cap]
         agree, _, sm = _align(ref, other)
         doubtful = [f"{' '.join(ref[a:b])} / {' '.join(other[c:d])}" for tag, a, b, c, d in sm.get_opcodes() if tag == "replace" and d - c <= 4][:8]

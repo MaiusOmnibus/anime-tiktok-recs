@@ -18,7 +18,7 @@ button:hover,.btn:hover{border-color:var(--dim)}button.main{background:var(--acc
 button.bad{color:var(--bad)}button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--series);outline-offset:2px}
 input,select,textarea{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:7px 10px;width:100%;min-width:0}
-input[type=checkbox]{width:18px;height:18px;margin:0}
+input[type=checkbox]{width:18px;height:18px;margin:0;flex:none}
 label{display:block;font-size:13px;color:var(--dim)}label>input:not([type=checkbox]),label>select,label>textarea{margin-top:4px;font-size:15px}
 label.check{display:flex;gap:9px;align-items:center;color:var(--ink);font-size:15px}
 .form{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));align-items:end}.wide{grid-column:1/-1}
@@ -41,4 +41,4 @@ th,td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}tr
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 16px;z-index:9;max-width:92vw}
 .bar{display:grid;grid-template-columns:minmax(90px,230px) minmax(0,1fr) 74px;gap:10px;align-items:center;padding:4px 0;font-size:14px;border-radius:6px}.bar:hover{background:var(--bg)}
 .bar .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar i{display:block;height:14px;background:var(--series);border-radius:0 4px 4px 0;min-width:2px}.bar .v{text-align:right;font-variant-numeric:tabular-nums}
-@media(max-width:760px){.app{display:block}nav{position:static;height:auto;flex-direction:row;overflow-x:auto;border:0;border-bottom:1px solid var(--line);padding:10px}nav b,nav small{display:none}nav a{white-space:nowrap;gap:6px}.split{grid-template-columns:1fr}.split video{max-width:240px}.clips{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}}
+@media(max-width:760px){.tiles{grid-template-columns:repeat(auto-fit,minmax(76px,1fr))}.tiles div{padding:10px}.app{display:block}nav{position:static;height:auto;flex-direction:row;overflow-x:auto;border:0;border-bottom:1px solid var(--line);padding:10px}nav b,nav small{display:none}nav a{white-space:nowrap;gap:6px}.split{grid-template-columns:1fr}.split video{max-width:240px}.clips{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}}
