@@ -26,7 +26,7 @@ python -m anime_tiktok mark-posted "2026-12-19 - 5 underrated isekai anime"
    and shows without at least 10 screenshot candidates. Results are sorted by tag
    relevance plus score.
 3. **Verify** the English title, released episode count (for an airing show, the episodes
-   aired so far), primary genre, year and status. The episode count is for that single
+   aired so far), most prominent genres, year and status. The episode count is for that single
    AniList entry, so sequels and spin-offs are never added to it. Jikan/MAL is a
    cross-check, and any mismatch is written to the info JSON as a warning.
 4. **Collect at least 10 candidates**:
@@ -51,7 +51,7 @@ python -m anime_tiktok mark-posted "2026-12-19 - 5 underrated isekai anime"
    * Low-resolution sources are upscaled with Lanczos plus a light unsharp mask.
    * The title uses Anton (SIL OFL), uppercase white with a black outline and soft shadow,
      centred on the seam. It auto-shrinks and wraps to 2–3 balanced lines for long titles.
-   * `N EPISODES • GENRE` goes underneath.
+   * `N EPISODES • GENRE / GENRE` goes underneath.
 7. **Caption**: a hook, a numbered list using only verified data, a call to action, and up
    to 18 hashtags.
 8. **Drive**: everything is written to `output/Anime TikTok Content/…`, which mirrors the
@@ -97,8 +97,10 @@ the reason it was rejected.
   output, put licensed episode files in `local_videos/`; they are used first.
 * Anime with no streaming thumbnails on AniList (and no local video) are skipped in topic
   mode. Adding local video makes them eligible.
-* Primary genre: AniList lists genres alphabetically, so the label shown is the topic's
-  genre when the show has it, otherwise the most specific genre the show has.
+* Genres shown: up to 3 per anime, most prominent first. AniList lists genres
+  alphabetically, so prominence comes from its tag ranks (e.g. a strong "Slapstick" tag
+  counts for Comedy). A genre needs a matching tag ranked 70 or more; if fewer than 2
+  qualify, the next listed genre fills in. The topic's genre always comes first.
 
 ## Daily automation
 See [DAILY_RUN.md](DAILY_RUN.md) for the steps the daily scheduled task follows.
