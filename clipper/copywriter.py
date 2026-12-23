@@ -43,7 +43,8 @@ def hook(clip, max_words=9):
 
 
 PLAIN = set("""different people first last next second during whatever little around another person someone everyone maybe probably especially
-today year years month months week weeks days time times part place question moments moment land feel told heard called used using""".split())
+today year years month months week weeks days time times part place question moments moment land feel told heard called used using
+requires require required needs works worked keeps makes having doing getting taking looking comes""".split())
 
 
 def write(clip, video, hook_text):

@@ -174,7 +174,7 @@ def camera(tracks, cuts, start, end, info, fps=5):
                 crop_h = 1 / float(np.clip(0.17 / max(1e-3, np.median(fh)), 1.0, max_zoom))
                 x, y = _smooth(cx, 0.5 * fps), _smooth(cy, 0.8 * fps)
                 crop_w = crop_h * ASPECT / src_ratio
-                if np.ptp(x) < 0.12 * crop_w:
+                if np.ptp(x) < 0.07 * crop_w:
                     x = np.full_like(x, np.median(x))
                 if np.ptp(y) < 0.12 * crop_h:
                     y = np.full_like(y, np.median(y))
@@ -200,7 +200,7 @@ def keywords(words):
     last = -9
     for i, w in enumerate(words):
         t = norm(w["w"])
-        strong = t in EMOTION or any(c.isdigit() for c in t) or (len(t) >= 7 and t not in STOP and not t.endswith("ly")) or (w["w"][:1].isupper() and i and words[i - 1]["w"][-1] not in ".?!:" and len(t) > 3)
+        strong = t in EMOTION or any(c.isdigit() for c in t) or (len(t) >= 7 and t not in STOP and not t.endswith("ly")) or (w["w"][:1].isupper() and i and words[i - 1]["w"][-1] not in ".?!:" and len(t) > 3 and t not in STOP)
         w["kw"] = bool(strong and i - last >= 3)
         if w["kw"]:
             last = i
