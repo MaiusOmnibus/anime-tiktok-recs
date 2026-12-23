@@ -14,7 +14,7 @@
     {"src": "morevna_ep3", "in": 302.7}, {"src": "morevna_ep3", "in": 178.0, "focus": 0.47, "at": "Ivan"}]},
   {"dialogue": "Feel free to go anywhere, but don't touch this key and don't unlock the door.", "src": "morevna_ep3", "in": 163.85, "out": 168.45, "focus": 0.47},
   {"say": "Naturally, he breaks in with a *pickaxe*.", "shots": [
-    {"src": "morevna_ep3", "in": 327.0, "focus": 0.48}, {"src": "morevna_ep3", "in": 324.9, "focus": 0.45, "at": "he"}, {"src": "morevna_ep3", "in": 329.08, "focus": 0.32, "at": "pickaxe"}]},
+    {"src": "morevna_ep3", "in": 327.0, "focus": 0.48}, {"src": "morevna_ep3", "in": 324.9, "focus": 0.45, "at": "he"}, {"src": "morevna_ep3", "in": 329.26, "focus": 0.32, "at": "pickaxe"}]},
   {"say": "Behind the door, there's a machine with glowing *eyes*. But Ivan just sees a broken *engine*.", "shots": [
     {"src": "morevna_ep3", "in": 344.4, "focus": 0.78}, {"src": "morevna_ep3", "in": 353.1, "at": "But"}]},
   {"say": "Now listen to what it *says*.", "gap": 0.1, "shots": [{"src": "morevna_ep3", "in": 429.8, "focus": 0.62}]},
