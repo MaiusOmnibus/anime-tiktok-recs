@@ -17,7 +17,7 @@ lease = modal.Dict.from_name("clipper-lease", create_if_missing=True)
 image = modal.Image.from_dockerfile("Dockerfile", context_dir=".").env({
     "CLIPPER_HOME": "/data", "CLIPPER_DB": "/live", "CLIPPER_THREADS": "4", "PYTHONPATH": "/app",
     # Modal list prices: $0.0473 per core hour, $0.0080 per GiB hour. A job uses about 2 cores and 3 GiB.
-    "CLIPPER_HOUR_COST": "0.12", "CLIPPER_MONTH_COST": "8", "CLIPPER_BUDGET": "25"}) if HERE else None
+    "CLIPPER_HOUR_COST": "0.12", "CLIPPER_MONTH_COST": "9", "CLIPPER_BUDGET": "25"}) if HERE else None
 secret = modal.Secret.from_local_environ(["CLIPPER_PASSWORD"]) if HERE else modal.Secret.from_dict({})
 
 
