@@ -43,17 +43,18 @@ def schedule(clip_id, platform, due=None):
     old = db.one("SELECT * FROM posts WHERE clip_id=? AND platform=?", clip_id, platform)
     if old and old["status"] in ("scheduled", "publishing", "published", "unknown"):
         raise ValueError(f"this clip is already {old['status']} on {platform}")
+    now = int(bool(due) and due <= time.time() + 60)      # "post now" also works while automation is paused
     due = due or next_slot(learn.apply(db.settings()), platform)
     if old:
-        db.update("posts", old["id"], status="scheduled", due=due, attempts=0, error=None)
+        db.update("posts", old["id"], status="scheduled", due=due, now=now, attempts=0, error=None)
         return old["id"]
-    return db.insert("posts", clip_id=clip_id, platform=platform, due=due)
+    return db.insert("posts", clip_id=clip_id, platform=platform, due=due, now=now)
 
 
 def auto_queue():
     """Only when approval mode is off: approve strong clean clips and give them times on connected platforms."""
     st = db.settings()
-    if st["approval_mode"]:
+    if st["approval_mode"] or st["automation"] != "running":
         return
     for c in db.query("SELECT * FROM clips WHERE status='review' AND score>=?", st["auto_publish_min_score"]):
         if c["qc"]["status"] != "pass":
@@ -64,9 +65,18 @@ def auto_queue():
                 schedule(c["id"], p)
 
 
-def publish_due(now=None):
+def reschedule_missed(now=None):
+    """Posts whose time passed during a pause get new times, so they do not all go out at once."""
+    now, st = now or time.time(), learn.apply(db.settings())
+    late = db.query("SELECT * FROM posts WHERE status='scheduled' AND now=0 AND due<? ORDER BY due", now - 600)
+    for p in late:
+        db.update("posts", p["id"], due=next_slot(st, p["platform"], now))
+    return len(late)
+
+
+def publish_due(now=None, only_asked=False):
     now, st, done = now or time.time(), db.settings(), 0
-    for p in db.query("SELECT * FROM posts WHERE status='scheduled' AND due<=? ORDER BY due", now):
+    for p in db.query("SELECT * FROM posts WHERE status='scheduled' AND due<=? AND (now=1 OR ?) ORDER BY due", now, not only_asked):
         recent = db.one("SELECT COUNT(*) n FROM posts WHERE platform=? AND status IN('published','unknown') AND published>?", p["platform"], now - 86400)["n"]
         if recent >= st["daily_post_limit"]:
             continue
@@ -85,6 +95,10 @@ def _publish(p, st, now):
             raise Rejected("the clip is no longer approved")
         if not Path(clip["file"] or "").exists():
             raise Rejected("the clip file is missing")
+        try:
+            db.durable()                              # if the server dies now, it must remember that this post was started
+        except Exception as e:
+            raise http.Unreachable(f"storage: {e}") from None
         ext, url = PUBLISH[p["platform"]](clip, st, lambda: sent.append(1))
     except Exception as e:
         temporary = isinstance(e, http.Unreachable) or isinstance(e, http.ApiError) and (e.status >= 500 or e.status == 429)

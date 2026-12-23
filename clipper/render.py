@@ -193,7 +193,7 @@ def audio(plan, src, out_wav, tmp):
     Path(pre).unlink(missing_ok=True)
 
 
-def render(plan, src, info, dst, workdir):
+def render(plan, src, info, dst, workdir, on_part=lambda x: None):
     dst, workdir = Path(dst), Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
     tl = Timeline(plan["segments"])
@@ -222,6 +222,8 @@ def render(plan, src, info, dst, workdir):
     size, have, frame = sw * sh * 3, -1, None
     try:
         for i in range(n):
+            if i % 15 == 0:
+                on_part(i / n)
             t = tl.to_src(i / FPS)
             want = int(round((t - a) * FPS))
             while have < want:

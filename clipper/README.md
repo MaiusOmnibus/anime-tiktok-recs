@@ -23,6 +23,16 @@ python -m clipper clip 1
 python -m clipper list
 ```
 
+## From your phone
+
+`deploy/README.md` puts the same dashboard online with a password, so it works without a computer. It can be added to the home screen as an app.
+
+* **Home:** start, pause and resume automation, progress of every job, stop and retry.
+* **Uploads** go in pieces. After a lost connection or a locked phone, choose the same file again and it carries on.
+* **Links:** direct files, Google Drive and Dropbox share links are downloaded. YouTube, Twitch and Kick links are listed, and you attach the original file.
+* While automation is paused, only what you start yourself runs. Posts missed during a pause get new times.
+* Temporary files are deleted after every job. Deleting rejected clips and old footage can be set under Settings.
+
 ## How a clip is made
 
 1. **Import** (`pipeline.py`): records the reuse right, refuses files or footage already seen.

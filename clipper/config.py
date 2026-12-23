@@ -8,6 +8,10 @@ HOME = Path(os.environ.get("CLIPPER_HOME", ROOT / "clipper_data"))
 MODELS = Path(os.environ.get("CLIPPER_MODELS", Path.home() / ".cache" / "clipper" / "models"))
 FONTS = ROOT / "assets" / "fonts"
 
+DB = os.environ.get("CLIPPER_DB")                               # folder of the live database, see persist.py
+CLOUD = bool(os.environ.get("CLIPPER_CLOUD"))
+THREADS = int(os.environ.get("CLIPPER_THREADS") or os.cpu_count() or 4)
+
 W, H, FPS = 1080, 1920, 30
 
 DEFAULTS = {
@@ -39,9 +43,24 @@ DEFAULTS = {
     "learned": {}, "use_learning": True,
     "monitor_interval_min": 30,
     "hourly_compute_cost": 0.0,
+    "monthly_hosting_cost": 0.0,      # what the server costs while it does nothing
+    "monthly_budget": 0.0,            # automation waits when this month's estimate reaches it; 0: no limit
+    "automation": "running",          # running | paused | off
+    "rejected_keep_days": 0,          # delete the video files of rejected clips after this many days; 0: keep
+    "source_keep_days": 0,            # delete footage whose clips are all decided after this many days; 0: keep
     "weights": {"hook": 0.22, "standalone": 0.22, "emotion": 0.16, "payoff": 0.14,
                 "interest": 0.12, "pacing": 0.07, "visual": 0.07},
 }
+
+
+# starting values on a hosted server; saved once, then changed like any other setting
+CLOUD_START = {"automation": "off", "use_ollama": False, "rejected_keep_days": 7,
+               "hourly_compute_cost": float(os.environ.get("CLIPPER_HOUR_COST") or 0), "monthly_hosting_cost": float(os.environ.get("CLIPPER_MONTH_COST") or 0),
+               "monthly_budget": float(os.environ.get("CLIPPER_BUDGET") or 0)}
+
+
+def db_dir() -> Path:
+    return Path(DB) if DB else HOME
 
 
 def merged(user: dict) -> dict:
@@ -51,7 +70,7 @@ def merged(user: dict) -> dict:
 
 
 def dirs() -> dict[str, Path]:
-    d = {n: HOME / n for n in ("inbox", "sources", "work", "clips", "credentials")}
+    d = {n: HOME / n for n in ("inbox", "sources", "work", "clips", "credentials", "uploads")}
     for p in d.values():
         p.mkdir(parents=True, exist_ok=True)
     return d

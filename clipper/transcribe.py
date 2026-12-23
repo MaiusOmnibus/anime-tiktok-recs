@@ -1,8 +1,8 @@
 """Speech to word-level timestamps. Parakeet (English, fast on CPU) or faster-whisper."""
 from __future__ import annotations
-import functools, math, os, re
+import functools, math, re
 import numpy as np
-from . import models
+from . import config, db, models
 
 
 @functools.cache
@@ -11,7 +11,7 @@ def _parakeet():
     p = models.path("parakeet")
     return sherpa_onnx.OfflineRecognizer.from_transducer(
         encoder=str(p / "encoder.int8.onnx"), decoder=str(p / "decoder.int8.onnx"), joiner=str(p / "joiner.int8.onnx"),
-        tokens=str(p / "tokens.txt"), num_threads=os.cpu_count() or 4, model_type="nemo_transducer")
+        tokens=str(p / "tokens.txt"), num_threads=config.THREADS, model_type="nemo_transducer")
 
 
 @functools.cache
@@ -20,7 +20,7 @@ def _whisper_check():
     p = models.path("whisper-check")
     return sherpa_onnx.OfflineRecognizer.from_whisper(
         encoder=str(p / "base.en-encoder.int8.onnx"), decoder=str(p / "base.en-decoder.int8.onnx"),
-        tokens=str(p / "base.en-tokens.txt"), num_threads=os.cpu_count() or 4)
+        tokens=str(p / "base.en-tokens.txt"), num_threads=config.THREADS)
 
 
 def _decode(rec, x):
@@ -77,6 +77,7 @@ def transcribe(x: np.ndarray, st: dict) -> list[dict]:
     if engine == "parakeet":
         rec = _parakeet()
         for a, b in speech_chunks(x):
+            db.progress("Listening to the speech", b / len(x))
             if np.abs(x[a:b]).max(initial=0) > 0.003:
                 words += _words_from_tokens(_decode(rec, x[a:b]), a / 16000)
     else:

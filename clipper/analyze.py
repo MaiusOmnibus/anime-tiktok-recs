@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv, functools
 import cv2
 import numpy as np
-from . import media, models
+from . import config, media, models
 
 REACTIONS = {"Laughter": 1.0, "Giggle": 1.0, "Chuckle, chortle": 1.0, "Belly laugh": 1.0, "Baby laughter": .8, "Applause": .9,
              "Cheering": .9, "Crowd": .3, "Gasp": .8, "Screaming": .8, "Shout": .6, "Yell": .6, "Whoop": .8, "Crying, sobbing": .8}
@@ -20,7 +20,7 @@ def audio_events(x, rate=16000, win=2.0, hop=1.0):
     import sherpa_onnx as so
     p = models.path("tagger")
     tagger = so.AudioTagging(so.AudioTaggingConfig(
-        model=so.AudioTaggingModelConfig(zipformer=so.OfflineZipformerAudioTaggingModelConfig(model=str(p / "model.int8.onnx")), num_threads=4),
+        model=so.AudioTaggingModelConfig(zipformer=so.OfflineZipformerAudioTaggingModelConfig(model=str(p / "model.int8.onnx")), num_threads=min(4, config.THREADS)),
         labels=str(p / "class_labels_indices.csv"), top_k=8))
     out = []
     for a in range(0, max(1, len(x) - int(win * rate)), int(hop * rate)):
@@ -38,7 +38,7 @@ def audio_events(x, rate=16000, win=2.0, hop=1.0):
 def speakers(x, sents, rate=16000, threshold=0.45):
     """Speaker number for every sentence, from clustered voice embeddings. Very short ones inherit."""
     import sherpa_onnx as so
-    ex = so.SpeakerEmbeddingExtractor(so.SpeakerEmbeddingExtractorConfig(model=str(models.path("speaker")), num_threads=4))
+    ex = so.SpeakerEmbeddingExtractor(so.SpeakerEmbeddingExtractorConfig(model=str(models.path("speaker")), num_threads=min(4, config.THREADS)))
     centres, counts, out = [], [], []
     for s in sents:
         seg = x[int(s["s"] * rate):int(min(s["e"], s["s"] + 8) * rate)]

@@ -55,6 +55,7 @@ def analyse(video, st):
     """Expensive whole-video signals, cached on disk so a crash or a re-run does not repeat them."""
     d, src = work(video), video["file"]
     info = _cached(d / "info.json", lambda: media.probe(src))
+    db.span(0, 0.05); db.progress("Reading the video")
     wav = d / "a16.wav"
     if not wav.exists():
         media.extract_audio(src, d / "a16.part.wav"); (d / "a16.part.wav").rename(wav)
@@ -65,7 +66,10 @@ def analyse(video, st):
             raise ValueError(f"same footage as video {o['id']} ({o['title']})")
     x, _ = media.read_wav(wav)
     key = "words-" + media.hashlib.sha1(json.dumps([st["transcriber"], st["language"], st["whisper_model"], st["replacements"]], sort_keys=True).encode()).hexdigest()[:8]
+    db.span(0.05, 0.25)
     words = _cached(d / f"{key}.json", lambda: transcribe.transcribe(x, st))
+
+    db.span(0.25, 0.4); db.progress("Looking for faces, cuts and reactions")
 
     def look():
         faces, cuts = analyze.overview(src, info)
@@ -98,7 +102,8 @@ def make_clips(video_id, count=None) -> list[int]:
         found = [c for c in found if all(min(c["end"], h["end"]) - max(c["start"], h["start"]) < 0.3 * (c["end"] - c["start"]) for h in have)][:want]
         db.log("engine", f"video {video_id}: {len(words)} words, {len(found)} moments chosen")
         ids = []
-        for c in found:
+        for n, c in enumerate(found):
+            db.span(0.4 + 0.6 * n / len(found), 0.4 + 0.6 * (n + 1) / len(found)); db.progress(f"Editing clip {n + 1} of {len(found)}")
             at, dur = max(0, c["start"] - .5), c["end"] - c["start"] + 1.2
             proxy = work(video) / "passage.mp4"
             media.make_proxy(video["file"], proxy, info, at, dur)
@@ -130,7 +135,8 @@ def render_clip(clip_id):
         others = db.query("SELECT id,transcript FROM clips WHERE id<? AND status!='rejected'", clip_id)
         db.update("clips", clip_id, status="rendering", error=None)
         for attempt in (1, 2):
-            dur = render.render(plan, video["file"], info, dst, work(video) / f"clip{clip_id}")
+            dur = render.render(plan, video["file"], info, dst, work(video) / f"clip{clip_id}", lambda x: db.progress(f"Rendering clip {clip_id}", 0.85 * x))
+            db.progress(f"Checking clip {clip_id}", 0.87)
             q = qc.check(dst, plan, clip, video, st, others)
             if q["status"] == "pass" or not q["fix"] or attempt == 2:
                 break

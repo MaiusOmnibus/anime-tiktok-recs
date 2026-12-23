@@ -1,0 +1,7 @@
+*
+!deploy/requirements.lock
+!assets/fonts
+!clipper
+clipper/web/node_modules
+clipper/web/src
+**/__pycache__

@@ -1,26 +1,52 @@
-"""Dashboard API, background worker and scheduler. Listens on this computer only."""
+"""Dashboard API, background worker and scheduler.
+
+Without a password it serves this computer only. Online (CLIPPER_CLOUD) every request needs a signed-in session."""
 from __future__ import annotations
-import json, shutil, threading, time, urllib.parse
+import functools, json, os, re, secrets, shutil, signal, subprocess, sys, threading, time, urllib.parse
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
-from . import config, db, discovery, http, learn, media, pipeline, publish, rights, styles
+from . import auth, cleanup, config, db, discovery, http, learn, media, persist, pipeline, publish, rights, styles
 from .publish import oauth
 
-app = FastAPI(title="Clipper")
+app = FastAPI(title="Clipper", docs_url=None, redoc_url=None, openapi_url=None)
 WEB = Path(__file__).parent / "web" / "dist"
 LOCAL = {"127.0.0.1", "localhost", "::1", "testserver"}
+STOP = threading.Event()
 BAD = (ValueError, rights.NotAuthorized, http.NotConnected, http.ApiError, http.Unreachable, KeyError, TypeError)
 
 
+COOKIE = "clipper_session"
+OPEN = {"/api/login", "/api/session", "/healthz", "/oauth/callback"}    # the callback is protected by its one-time state value
+CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+
+def secure(req):
+    return req.headers.get("x-forwarded-proto", req.url.scheme).split(",")[0] == "https" or config.CLOUD
+
+
 @app.middleware("http")
-async def only_this_computer(req: Request, call):
-    """Refuses requests that other websites make through the browser, including by DNS rebinding."""
+async def gate(req: Request, call):
+    """Refuses requests that other websites make through the browser, and everything private without a session."""
     host = urllib.parse.urlsplit("//" + req.headers.get("host", "")).hostname
-    origin = req.headers.get("origin")
-    if host not in LOCAL or (origin and urllib.parse.urlsplit(origin).netloc != req.headers.get("host")) or req.headers.get("sec-fetch-site") == "cross-site" and req.method != "GET":
+    origin, write = req.headers.get("origin"), req.method not in ("GET", "HEAD")
+    if (origin and urllib.parse.urlsplit(origin).netloc != req.headers.get("host")) or req.headers.get("sec-fetch-site") == "cross-site" and write:
         return JSONResponse({"detail": "not allowed"}, 403)
-    return await call(req)
+    path = req.url.path
+    if not auth.enabled():
+        if host not in LOCAL:
+            return JSONResponse({"detail": "not allowed"}, 403)
+    elif path.startswith(("/api/", "/oauth/")) and path not in OPEN and not auth.check(req.cookies.get(COOKIE)):
+        return JSONResponse({"detail": "sign in first"}, 401)
+    if write and STOP.is_set():
+        return JSONResponse({"detail": "The server is restarting. Try again in a minute."}, 503)
+    r = await call(req)
+    r.headers["X-Content-Type-Options"], r.headers["Referrer-Policy"], r.headers["Content-Security-Policy"] = "nosniff", "same-origin", CSP
+    if secure(req):
+        r.headers["Strict-Transport-Security"] = "max-age=31536000"
+    if path.startswith("/api/"):
+        r.headers.setdefault("Cache-Control", "no-store")
+    return r
 
 
 async def _user_error(req, e):
@@ -37,20 +63,199 @@ def row(table, id_):
     return r
 
 
-def queue(kind, ref=None, **args):
-    same = db.one("SELECT id FROM jobs WHERE kind=? AND ref IS ? AND status IN('queued','running')", kind, ref)
-    return same["id"] if same else db.insert("jobs", kind=kind, ref=ref, args=args)
+def queue(kind, ref=None, auto=False, **args):
+    """`auto` jobs come from the automation and wait while it is paused. Jobs you ask for always run."""
+    same = db.one("SELECT id FROM jobs WHERE kind=? AND ref IS ? AND (args=? OR ref IS NOT NULL) AND status IN('queued','running')", kind, ref, json.dumps(args))
+    if same and not auto:
+        db.update("jobs", same["id"], auto=0)
+    return same["id"] if same else db.insert("jobs", kind=kind, ref=ref, args=args, auto=int(auto))
+
+
+def spent(days=None) -> float:
+    """Estimated cost since the first of this month, or of the last `days`: computing plus the idle server."""
+    now = time.time()
+    since = now - days * 86400 if days else time.mktime(time.strptime(time.strftime("%Y-%m-01"), "%Y-%m-%d"))
+    base = db.settings()["monthly_hosting_cost"] * (now - max(since, _started(now))) / (30.4 * 86400)
+    return db.one("SELECT COALESCE(SUM(amount),0) a FROM costs WHERE at>?", since)["a"] + base
+
+
+def _started(now):
+    r = db.one("SELECT MIN(at) t FROM logs")
+    return r["t"] or now
+
+
+def over_budget() -> bool:
+    b = db.settings()["monthly_budget"]
+    return b > 0 and spent() >= b
+
+
+def automatic() -> bool:
+    return db.settings()["automation"] == "running" and not over_budget()
+
+
+@functools.lru_cache(1)
+def _usage(minute):
+    return cleanup.usage()
+
+
+@app.get("/healthz")
+def health():
+    return {"ok": True}
+
+
+@app.get("/api/session")
+def session(req: Request):
+    return {"password": auth.enabled(), "signed_in": not auth.enabled() or auth.check(req.cookies.get(COOKIE)), "cloud": config.CLOUD}
+
+
+@app.post("/api/login")
+def login(b: dict, req: Request):
+    try:
+        # the last address in the header is the one our own proxy saw; earlier ones can be made up
+        who = req.headers.get("x-forwarded-for", "").split(",")[-1].strip() or (req.client.host if req.client else "?")
+        t = auth.login(str(b.get("password", "")), who, req.headers.get("user-agent", ""))
+    except auth.TooMany as e:
+        return JSONResponse({"detail": str(e)}, 429)
+    r = JSONResponse({"ok": True})
+    r.set_cookie(COOKIE, t, max_age=auth.DAYS * 86400, httponly=True, samesite="lax", secure=secure(req), path="/")
+    return r
+
+
+@app.post("/api/logout")
+def logout(req: Request, everywhere: bool = False):
+    auth.logout(req.cookies.get(COOKIE), everywhere)
+    r = JSONResponse({"ok": True})
+    r.delete_cookie(COOKIE, path="/")
+    return r
+
+
+@app.post("/api/password")
+def password(b: dict, req: Request):
+    auth.change(str(b.get("old", "")), str(b.get("new", "")), req.cookies.get(COOKIE))
+    return {"ok": True}
+
+
+@app.post("/api/automation/{state}")
+def automation(state: str):
+    if state not in ("running", "paused", "off"):
+        raise ValueError("unknown state")
+    was = db.settings()["automation"]
+    db.save_settings({"automation": state})
+    moved = publish.reschedule_missed() if state == "running" and was != "running" else 0
+    if state != was:
+        db.log("automation", {"running": "started", "paused": "paused", "off": "stopped"}[state])
+    return {"automation": state, "moved": moved}
+
+
+@app.get("/api/jobs")
+def jobs():
+    return db.query("""SELECT j.*, COALESCE(v.title, k.title, c.name, c.handle) about FROM jobs j LEFT JOIN videos v ON j.kind='clip' AND v.id=j.ref
+                       LEFT JOIN clips k ON j.kind='render' AND k.id=j.ref LEFT JOIN creators c ON j.kind='creator' AND c.id=j.ref
+                       ORDER BY j.status='running' DESC, j.status='queued' DESC, COALESCE(j.finished, j.id) DESC LIMIT 40""")
+
+
+@app.post("/api/jobs/{jid}/{action}")
+def job_action(jid: int, action: str):
+    j = row("jobs", jid)
+    if action == "stop" and j["status"] in ("queued", "running"):
+        if not db.execute("UPDATE jobs SET status='cancelled', finished=? WHERE id=? AND status='queued'", time.time(), jid):
+            CANCEL.add(jid)
+        elif j["kind"] == "render":
+            db.update("clips", j["ref"], status="error", error="Stopped by you")
+    elif action == "retry" and j["status"] in ("failed", "cancelled"):
+        if j["kind"] == "render":
+            if row("clips", j["ref"])["status"] not in ("error", "failed_qc"):
+                raise ValueError("this clip has been handled since")
+            db.update("clips", j["ref"], status="rendering")
+        if j["kind"] == "import" and not Path(j["args"]["file"]).exists():
+            raise ValueError("the uploaded file is gone; upload it again")
+        queue(j["kind"], j["ref"], **j["args"])
+        db.execute("DELETE FROM jobs WHERE id=?", jid)
+    else:
+        raise ValueError("this job cannot be changed any more")
+    return {"ok": True}
+
+
+@app.get("/api/storage")
+def storage():
+    return cleanup.usage()
+
+
+@app.post("/api/cleanup")
+def clean():
+    return {"freed": cleanup.run()}
+
+
+# ---- uploads in pieces: a phone can lose its connection or lock its screen and carry on where it stopped
+
+def _upload(uid):
+    if not re.fullmatch(r"[0-9a-f]{24}", uid):
+        raise HTTPException(404, "no such upload")
+    p = config.dirs()["uploads"] / f"{uid}.part"
+    if not p.exists():
+        raise HTTPException(404, "no such upload")
+    return p, json.loads(p.with_suffix(".json").read_text())
+
+
+@app.post("/api/uploads")
+def upload_start(b: dict):
+    size, name = int(b["size"]), str(b["name"])
+    m = {"size": size, "ext": Path(name).suffix.lower(), "title": str(b.get("title") or "") or Path(name).stem, "video_id": b.get("video_id"),
+         **{k: str(b.get(k) or d) for k, d in (("rights", "unverified"), ("note", ""), ("credit", ""))}}
+    rights.validate(m["rights"], m["note"], m["credit"])
+    if m["ext"] not in discovery.VIDEO:
+        raise ValueError(f"{m['ext'] or 'this file type'} is not a supported video format")
+    if not 0 < size <= discovery.MAX_FILE:
+        raise ValueError("this file is empty or larger than 20 GB")
+    if m["video_id"]:
+        row("videos", int(m["video_id"]))
+    p = config.dirs()["uploads"] / f"{secrets.token_hex(12)}.part"
+    p.with_suffix(".json").write_text(json.dumps(m)); p.touch()
+    return {"id": p.stem, "offset": 0}
+
+
+@app.get("/api/uploads/{uid}")
+def upload_state(uid: str):
+    p, m = _upload(uid)
+    return {"offset": p.stat().st_size, "size": m["size"]}
+
+
+@app.put("/api/uploads/{uid}")
+async def upload_piece(uid: str, offset: int, req: Request):
+    p, m = _upload(uid)
+    data = bytearray()
+    async for part in req.stream():
+        data += part
+        if len(data) > 32 << 20:
+            raise ValueError("this piece is too large")
+    if p.stat().st_size != offset or offset + len(data) > m["size"]:
+        return JSONResponse({"detail": "wrong position", "offset": p.stat().st_size}, 409)
+    with open(p, "ab") as o:
+        o.write(data)
+    return {"offset": offset + len(data)}
+
+
+@app.post("/api/uploads/{uid}/finish")
+def upload_finish(uid: str):
+    p, m = _upload(uid)
+    if p.stat().st_size != m["size"]:
+        return JSONResponse({"detail": "the upload is not complete", "offset": p.stat().st_size}, 409)
+    f = config.dirs()["sources"] / f"upload-{uid}{m['ext']}"
+    p.replace(f)
+    p.with_suffix(".json").unlink()
+    return {"job": queue("import", None, file=str(f), **{k: m[k] for k in ("title", "rights", "note", "credit", "video_id")})}
 
 
 @app.get("/api/overview")
 def overview():
     count = lambda q, *a: db.one("SELECT COUNT(*) n FROM " + q, *a)["n"]
     month = time.time() - 30 * 86400
-    cost = db.one("SELECT COALESCE(SUM(seconds),0) s, COALESCE(SUM(amount),0) a FROM costs WHERE at>?", month)
+    cost, st = db.one("SELECT COALESCE(SUM(seconds),0) s FROM costs WHERE at>?", month), db.settings()
     return {"creators": count("creators WHERE active=1"), "videos": count("videos"), "review": count("clips WHERE status='review'"), "approved": count("clips WHERE status='approved'"),
             "scheduled": count("posts WHERE status='scheduled'"), "published": count("posts WHERE status='published'"), "attention": count("posts WHERE status IN('failed','unknown')") + count("clips WHERE status IN('error','failed_qc')"),
-            "jobs": db.query("SELECT * FROM jobs WHERE status IN('queued','running') ORDER BY id"), "compute_hours": round(cost["s"] / 3600, 2), "cost": round(cost["a"], 2),
-            "disk_gb": round(sum(f.stat().st_size for f in config.HOME.rglob("*") if f.is_file()) / 1e9, 2), "encoder": media.encoder()[0], "approval_mode": db.settings()["approval_mode"]}
+            "jobs": db.query("SELECT * FROM jobs WHERE status IN('queued','running') ORDER BY id"), "compute_hours": round(cost["s"] / 3600, 2), "cost": round(spent(30), 2),
+            "month_cost": round(spent(), 2), "budget": st["monthly_budget"], "over_budget": over_budget(), "automation": st["automation"], "cloud": config.CLOUD,
+            "disk_gb": round(sum(_usage(int(time.time() // 60)).values()) / 1e9, 2), "encoder": media.encoder()[0], "approval_mode": st["approval_mode"]}
 
 
 @app.get("/api/creators")
@@ -118,7 +323,19 @@ def upload(file: UploadFile, title: str = "", basis: str = "unverified", note: s
 @app.post("/api/videos/link")
 def link(b: dict):
     rights.validate(b["rights"], b.get("note", ""), b.get("credit", ""))
+    page = discovery.add_link(b["url"].strip(), b.get("title", ""), b["rights"], b.get("note", ""), b.get("credit", ""))
+    if page:
+        return {**page, "needs_footage": True}
+    if b["rights"] == "unverified":
+        raise ValueError("record your right to reuse this file first")
+    b["url"] = b["url"].strip()
     return {"job": queue("link", None, **{k: b.get(k, "") for k in ("url", "title", "rights", "note", "credit")})}
+
+
+@app.delete("/api/videos/{vid}/footage")
+def delete_footage(vid: int):
+    row("videos", vid)
+    return {"freed": cleanup.drop_footage(vid)}
 
 
 @app.post("/api/videos/{vid}/clip")
@@ -162,6 +379,9 @@ def clip_action(cid: int, action: str, b: dict | None = None):
         db.execute("DELETE FROM posts WHERE clip_id=? AND status='scheduled'", cid)
         db.update("clips", cid, status="rejected")
     elif action == "restore" and c["status"] == "rejected":
+        if not c["file"]:                             # the rejected file was deleted to save space
+            db.update("clips", cid, status="rendering")
+            return {"job": queue("render", cid)}
         db.update("clips", cid, status="failed_qc" if not c["qc"] or c["qc"]["status"] == "fail" else "review")
     elif action == "regenerate":
         if c["status"] in ("rendering", "published"):
@@ -176,12 +396,12 @@ def clip_action(cid: int, action: str, b: dict | None = None):
 
 
 @app.get("/api/clips/{cid}/{kind}")
-def clip_file(cid: int, kind: str, download: bool = False):
+def clip_file(cid: int, kind: str, download: bool = False, v: str = ""):
     c = row("clips", cid)
     f = c["file"] if kind == "video" else c["thumb"] if kind == "thumb" else None
     if not f or not Path(f).exists():
         raise HTTPException(404, "not rendered yet")
-    return FileResponse(f, filename=f"clip_{cid:04d}.mp4" if download else None, headers={"Cache-Control": "no-cache"})
+    return FileResponse(f, filename=f"clip_{cid:04d}.mp4" if download else None, headers={"Cache-Control": "private, max-age=31536000, immutable" if v else "no-cache"})
 
 
 @app.get("/api/posts")
@@ -197,7 +417,7 @@ def move_post(pid: int, b: dict):
         db.update("posts", pid, status="published", url=b.get("url"), error=None)
         db.update("clips", p["clip_id"], status="published")
     elif "due" in b and p["status"] in ("scheduled", "failed", "unknown"):
-        db.update("posts", pid, due=float(b["due"]), status="scheduled", attempts=0, error=None)
+        db.update("posts", pid, due=float(b["due"]), now=int(float(b["due"]) <= time.time() + 60), status="scheduled", attempts=0, error=None)
     else:
         raise ValueError("this post cannot be changed")
     return row("posts", pid)
@@ -249,7 +469,7 @@ def logs():
 def get_settings():
     con = {p: {"connected": oauth.connected(p)} for p in publish.PUBLISH}
     src = {p: bool(http.load(p)) for p in ("youtube", "twitch", "kick", "tiktok", "meta")}
-    return {"settings": db.settings(), "defaults": config.DEFAULTS, "platforms": con, "keys": src, "rights": rights.AUTHORIZED, "styles": list(styles.STYLES), "inbox": str(config.dirs()["inbox"])}
+    return {"cloud": config.CLOUD, "password": auth.enabled(), "settings": db.settings(), "defaults": config.DEFAULTS, "platforms": con, "keys": src, "rights": rights.AUTHORIZED, "styles": list(styles.STYLES), "inbox": str(config.dirs()["inbox"])}
 
 
 @app.put("/api/settings")
@@ -265,6 +485,8 @@ def put_settings(b: dict):
     if not 10 <= m["clip_min_s"] < m["clip_max_s"] <= 180:
         raise ValueError("clip length must be between 10 and 180 seconds, with the minimum below the maximum")
     if not all(isinstance(h, int) and 0 <= h < 24 for h in m["post_hours"]) or m["privacy"] not in ("private", "unlisted", "public") or m["style"] not in ("auto", *styles.STYLES):
+        raise ValueError("one of the values is not valid")
+    if m["automation"] not in ("running", "paused", "off") or min(m[k] for k in ("rejected_keep_days", "source_keep_days", "monthly_budget", "monthly_hosting_cost", "hourly_compute_cost")) < 0:
         raise ValueError("one of the values is not valid")
     try:
         ZoneInfo(m["timezone"])
@@ -293,7 +515,7 @@ def drop_keys(name: str):
 
 
 def _redirect(req):
-    return f"http://{req.headers['host']}/oauth/callback"
+    return f"{'https' if secure(req) else 'http'}://{req.headers['host']}/oauth/callback"
 
 
 @app.get("/oauth/start/{platform}")
@@ -311,7 +533,7 @@ def oauth_done(state: str = "", code: str = "", error: str = ""):
 
 
 @app.post("/api/discover")
-def discover():
+def discover_now():
     return {"job": queue("discover")}
 
 
@@ -344,19 +566,80 @@ def run_job(j):
             discovery.check_creator(c)
     elif k == "link":
         discovery.import_url(a["url"], a["title"], a["rights"], a["note"], a["credit"])
+    elif k == "import":
+        db.progress("Checking the file")
+        f = Path(a["file"])
+        try:
+            pipeline.import_file(f, a["title"], a["rights"], a["note"], a["credit"], video_id=a["video_id"], move=True)
+        finally:
+            f.unlink(missing_ok=True)
 
 
-def work_once() -> bool:
-    j = db.one("SELECT * FROM jobs WHERE status='queued' ORDER BY kind IN('clip'), id LIMIT 1")   # quick jobs first
-    if not j:
-        return False
-    db.update("jobs", j["id"], status="running", started=time.time())
+CANCEL = set()
+NAMES = {"clip": "making clips", "render": "rendering", "discover": "checking sources", "creator": "checking a creator", "link": "downloading", "import": "importing"}
+
+
+def run_isolated(j):
+    """Runs a job in its own process. Memory is given back afterwards, and a crash or a stop does not touch the dashboard."""
+    p = subprocess.Popen([sys.executable, "-m", "clipper", "work", str(j["id"])], cwd=config.ROOT, start_new_session=True)
+    why, end = None, time.time() + 4 * 3600
+    while p.poll() is None:
+        why = "Stopped by you" if j["id"] in CANCEL else "restart" if STOP.is_set() else "This took longer than 4 hours" if time.time() > end else None
+        if why:
+            os.killpg(p.pid, signal.SIGTERM)
+            try:
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, signal.SIGKILL); p.wait()
+            break
+        time.sleep(0.5)
+    CANCEL.discard(j["id"])
+    try:
+        os.killpg(p.pid, signal.SIGKILL)              # FFmpeg processes a crashed job may have left
+    except OSError:
+        pass
+    if why == "restart":
+        return "restart"
+    if db.get("jobs", j["id"])["status"] != "running":
+        return None                                   # the job wrote its own result
+    why = why or f"The job ended unexpectedly (code {p.returncode}). It may have run out of memory."
+    _broken(j, why)
+    db.update("jobs", j["id"], status="cancelled" if why == "Stopped by you" else "failed", error=why, finished=time.time())
+    db.log("worker", f"{NAMES[j['kind']]}: {why}", "warn" if why == "Stopped by you" else "error")
+
+
+def _broken(j, why):
+    """Leaves no video or clip marked as busy after its job died."""
+    if j["kind"] == "clip":
+        db.execute("UPDATE videos SET status='error', error=? WHERE id=? AND status='processing'", why, j["ref"])
+        db.execute("UPDATE clips SET status='error', error=? WHERE video_id=? AND status='rendering'", why, j["ref"])
+    elif j["kind"] == "render":
+        db.execute("UPDATE clips SET status='error', error=? WHERE id=? AND status='rendering'", why, j["ref"])
+
+
+def do_job(jid):
+    """The body of one job, in the job's own process."""
+    j, db.JOB = db.get("jobs", jid), jid
     try:
         run_job(j)
-        db.update("jobs", j["id"], status="done", finished=time.time())
+        db.update("jobs", jid, status="done", progress=1, finished=time.time())
     except Exception as e:
-        db.update("jobs", j["id"], status="failed", error=str(e), finished=time.time())
-        db.log("worker", f"{j['kind']} {j['ref'] or ''}: {e}", "error")
+        db.update("jobs", jid, status="failed", error=str(e).strip("'\"")[:600], finished=time.time())
+        db.log("worker", f"{NAMES[j['kind']]}{' ' + str(j['ref']) if j['ref'] else ''}: {e}", "error")
+    finally:
+        db.JOB = None
+
+
+def work_once(run=run_isolated, heavy=None) -> bool:
+    """`heavy`: only video work (True), only quick jobs (False), or everything (None). Each has its own thread, so an upload never waits for a render."""
+    j = db.one("""SELECT * FROM jobs WHERE status='queued' AND (auto=0 OR ?) AND (? IS NULL OR (kind IN('clip','render'))=?)
+                  ORDER BY kind='clip', auto, id LIMIT 1""", automatic(), heavy, heavy)
+    if not j:
+        return False
+    if not db.execute("UPDATE jobs SET status='running', started=?, attempts=attempts+1, progress=0, stage=NULL WHERE id=? AND status='queued'", time.time(), j["id"]):
+        return True
+    if run(j) != "restart":
+        cleanup.run()
     return True
 
 
@@ -371,32 +654,76 @@ def tick(state, now=None):
                 fn()
             except Exception as e:
                 db.log("scheduler", f"{name}: {e}", "error")
-    every("publish", 20, publish.publish_due)
+    auto = automatic()
+    held = st["automation"] != "running"
+    every("publish", 20, lambda: publish.publish_due(only_asked=held))
+    every("cleanup", 3600, cleanup.run)
+    if not auto:
+        return
     every("inbox", 60, discovery.scan_inbox)
-    every("monitor", max(5, st["monitor_interval_min"]) * 60, lambda: queue("discover"))
+    every("monitor", max(5, st["monitor_interval_min"]) * 60, lambda: queue("discover", auto=True))
     every("metrics", 6 * 3600, lambda: publish.fetch_metrics() and learn.update())
     if st["auto_process"]:
         for v in db.query("SELECT id FROM videos WHERE status='ready' AND file IS NOT NULL AND rights!='unverified'"):
-            queue("clip", v["id"])
+            queue("clip", v["id"], auto=True)
 
 
-def serve(port):
-    import uvicorn
-    db.execute("UPDATE jobs SET status='queued' WHERE status='running'")       # carry on after a crash
+THREADS = []
+
+
+def start():
+    """Picks up where the last run stopped, then starts the worker and the scheduler."""
+    first = not (config.db_dir() / "clipper.db").exists()
+    db.init()
+    if config.CLOUD and first:
+        db.save_settings(config.CLOUD_START)
+    auth.init()
+    STOP.clear()
+    for j in db.query("SELECT * FROM jobs WHERE status='running'"):           # carry on after a restart, but not forever
+        if j["kind"] == "clip" and j["attempts"] < 3:                         # clips made before the interruption count
+            made = db.one("SELECT COUNT(*) n FROM clips WHERE video_id=? AND created>=?", j["ref"], j["started"] or 0)["n"]
+            left = (j["args"].get("count") or db.settings()["clips_per_video"]) - made
+            db.update("jobs", j["id"], status="queued" if left > 0 else "done", args={**j["args"], "count": left})
+            if left <= 0:
+                db.update("videos", j["ref"], status="processed")
+        elif j["attempts"] < 3:
+            db.update("jobs", j["id"], status="queued")
+        else:
+            db.update("jobs", j["id"], status="failed", error="Failed 3 times. The server may be too small for this video.", finished=time.time())
+            _broken(j, "Failed 3 times")
     db.execute("UPDATE videos SET status='ready' WHERE status='processing'")
-    for c in db.query("SELECT id FROM clips WHERE status='rendering'"):
+    for c in db.query("SELECT id, video_id FROM clips WHERE status='rendering'"):
         queue("render", c["id"])
     publish.recover()
 
     def loop(fn, pause):
-        while True:
+        while not STOP.is_set():
             try:
                 busy = fn()
             except Exception as e:
                 print("[loop]", e, flush=True); busy = False
             if not busy:
-                time.sleep(pause)
+                STOP.wait(pause)
     state = {"metrics": time.time() - 6 * 3600 + 120}
-    threading.Thread(target=loop, args=(work_once, 2), daemon=True).start()
-    threading.Thread(target=loop, args=(lambda: tick(state), 5), daemon=True).start()
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    THREADS[:] = [threading.Thread(target=loop, args=a, daemon=True) for a in ((lambda: work_once(heavy=True), 2), (lambda: work_once(heavy=False), 2), (lambda: tick(state), 5), (persist.save, 3))]
+    for t in THREADS:
+        t.start()
+
+
+def stop():
+    """Ends the running job (it starts again next time) and writes the last state."""
+    STOP.set()
+    end = time.time() + 20
+    for t in THREADS:
+        t.join(max(0.1, end - time.time()))
+    persist.save(True)
+
+
+def serve(port, host="127.0.0.1"):
+    import uvicorn
+    persist.restore()
+    start()
+    try:
+        uvicorn.run(app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=5)
+    finally:
+        stop()

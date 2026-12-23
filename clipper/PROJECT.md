@@ -10,6 +10,13 @@ Read this first when continuing the work. Usage is in README.md.
 * No yt-dlp: downloading from YouTube, Twitch or Kick is against their terms.
 * Speaker numbers come from one voice embedding per sentence, not full diarization. They stop clips from ending on someone else's small talk.
 
+## Hosting (see deploy/README.md)
+* Chosen: Modal. Its free monthly credit covers an always-on small container plus bursts to 4 cores, it has HTTPS and permanent volumes. Checked December 2026: Oracle's free server was halved to 2 cores and is often unavailable, Hugging Face needs a paid plan for Docker Spaces, a Hetzner server is about 9 euros a month.
+* The Modal client uses gRPC, which Claude's cloud sessions cannot send. That is why a GitHub workflow deploys. The repository is public: never put a secret, address or personal detail in it.
+* Video work runs in its own process per job: the idle server stays near 60 to 80 MB, which decides the monthly cost. Quick jobs have their own lane.
+* `persist.py` copies the database to the volume after each change; `deploy/modal_app.py` holds a lease so two containers never work at once. A post is only sent after its state is saved.
+* Not included online: Ollama. Its small model added little and would multiply the memory cost.
+
 ## Data (`clipper_data/`, not in git)
 `clipper.db` (tables: creators, videos, clips, posts, metrics, jobs, logs, costs, settings), `sources/`, `work/<video>/` (cached analysis, safe to delete), `clips/`, `inbox/`, `credentials/`.
 
@@ -21,6 +28,7 @@ NASA video iss072m261061434 (astronaut Don Pettit, public domain, 1080p60, 16 mi
 - YouTube discovery through the public channel feed, no key: 15 new videos listed, none downloaded.
 - Ollama llama3.2:3b: 12 moments rated in 64 s on 4 CPU cores. It gives nearly every clip the same score, so its scores only shift a clip (12 points at most) relative to the pool, and its hooks/titles are used only if every content word was said.
 - faster-whisper small on English: 40 s of speech in 8 s. Needs a punctuated prompt, otherwise it can return no punctuation. If Hugging Face's xet host is blocked, set HF_HUB_DISABLE_XET=1.
+- Container with 4 cores and 8 GB, driven by an emulated phone: sign-in, 90 MB upload with lost connections and a closed page, playback, edit, download, approve, schedule, post, pause and resume. The server was killed in the middle of a job; a new one with only the volume finished it.
 
 ## Not tested against the real service yet
 YouTube, Twitch, Kick, TikTok, Instagram and Facebook calls are written from their documentation and tested with stand-ins only. They need keys. Hardware encoders and non-English speech are also untested.

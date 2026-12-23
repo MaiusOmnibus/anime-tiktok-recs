@@ -31,15 +31,17 @@ CREATE TABLE IF NOT EXISTS costs(id INTEGER PRIMARY KEY, at REAL, kind TEXT, sec
 CREATE TABLE IF NOT EXISTS jobs(
   id INTEGER PRIMARY KEY, kind TEXT, ref INTEGER, args TEXT DEFAULT '{}', status TEXT DEFAULT 'queued',
   error TEXT, created REAL, started REAL, finished REAL);
+CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY, created REAL, seen REAL, agent TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 """
+ADDED = {"jobs": {"auto": "INTEGER DEFAULT 0", "attempts": "INTEGER DEFAULT 0", "progress": "REAL DEFAULT 0", "stage": "TEXT"}, "posts": {"now": "INTEGER DEFAULT 0"}}
 JSON_COLS = {"features", "plan", "qc", "engagement", "args", "hashtags"}
 
 
 @contextmanager
 def connect():
-    config.HOME.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(config.HOME / "clipper.db", timeout=30)
+    config.db_dir().mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(config.db_dir() / "clipper.db", timeout=30)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     try:
@@ -52,6 +54,11 @@ def connect():
 def init():
     with connect() as c:
         c.executescript(SCHEMA)
+        for t, cols in ADDED.items():                  # databases made before these columns existed
+            have = {r["name"] for r in c.execute(f"PRAGMA table_info({t})")}
+            for k, kind in cols.items():
+                if k not in have:
+                    c.execute(f"ALTER TABLE {t} ADD COLUMN {k} {kind}")
 
 
 def _row(r):
@@ -114,6 +121,24 @@ def save_settings(values: dict):
 def log(area, message, level="info"):
     print(f"[{area}] {message}", flush=True)
     insert("logs", at=time.time(), level=level, area=area, message=str(message)[:2000])
+
+
+durable = lambda: None            # persist.py replaces this where the database is a working copy
+JOB, SPAN, _last = None, (0.0, 1.0), [0.0, ""]
+
+
+def progress(stage, part=0.0):
+    """Tells the dashboard how far the current job is. `part` is 0..1 within the current span."""
+    if JOB is None or (stage == _last[1] and time.time() - _last[0] < 1):
+        return
+    _last[:] = time.time(), stage
+    a, b = SPAN
+    update("jobs", JOB, stage=stage, progress=round(a + (b - a) * min(1.0, max(0.0, part)), 3))
+
+
+def span(a, b):
+    global SPAN
+    SPAN = (a, b)
 
 
 def cost(kind, seconds, ref=""):

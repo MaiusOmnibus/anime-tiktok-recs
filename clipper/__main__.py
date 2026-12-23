@@ -1,5 +1,5 @@
 """Command line: python -m clipper <command>"""
-import argparse, json
+import argparse, json, os
 from . import db, pipeline
 
 
@@ -15,8 +15,20 @@ def main():
     a = s.add_parser("set", help="change a setting, value as JSON"); a.add_argument("key"); a.add_argument("value")
     s.add_parser("list", help="show clips")
     s.add_parser("discover", help="check creators and trending lists once")
-    a = s.add_parser("serve", help="dashboard, scheduler and worker"); a.add_argument("--port", type=int, default=8420)
+    a = s.add_parser("serve", help="dashboard, scheduler and worker"); a.add_argument("--port", type=int, default=8420); a.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 only with CLIPPER_PASSWORD set")
+    s.add_parser("models", help="download the speech and face models now")
+    a = s.add_parser("work", help="run one queued job (used by the server)"); a.add_argument("job", type=int)
     o = p.parse_args()
+    if o.cmd == "models":
+        from . import models
+        for name in models.SOURCES:
+            models.path(name)
+        return
+    if o.cmd == "serve":
+        from . import auth, server
+        if o.host not in ("127.0.0.1", "localhost") and not auth.enabled() and not os.environ.get("CLIPPER_PASSWORD"):
+            raise SystemExit("Set CLIPPER_PASSWORD before letting other devices in")
+        return server.serve(o.port, o.host)
     db.init()
     if o.cmd == "import":
         print("video", pipeline.import_file(o.file, o.title, o.rights, o.note, o.credit, url=o.url))
@@ -32,9 +44,9 @@ def main():
     elif o.cmd == "discover":
         from . import discovery
         print(discovery.run())
-    elif o.cmd == "serve":
+    elif o.cmd == "work":
         from . import server
-        server.serve(o.port)
+        server.do_job(o.job)
 
 
 main()

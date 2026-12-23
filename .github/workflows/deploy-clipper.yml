@@ -1,0 +1,37 @@
+# Puts Clipper online. Needs three repository secrets: MODAL_TOKEN_ID, MODAL_TOKEN_SECRET, CLIPPER_PASSWORD.
+name: Deploy Clipper
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, claude/nice-gates-swrbso]
+    paths: [clipper/**, assets/fonts/**, deploy/**, Dockerfile, .github/workflows/deploy-clipper.yml]
+permissions:
+  contents: read
+concurrency: deploy-clipper
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      CLIPPER_PASSWORD: ${{ secrets.CLIPPER_PASSWORD }}
+    steps:
+      - name: Check the secrets
+        id: ready
+        run: |
+          for n in MODAL_TOKEN_ID MODAL_TOKEN_SECRET CLIPPER_PASSWORD; do
+            if [ -z "${!n}" ]; then echo "::notice::Secret $n is not set yet, so nothing was deployed."; missing=1; fi
+          done
+          if [ -z "$missing" ] && [ ${#CLIPPER_PASSWORD} -lt 10 ]; then echo "::error::CLIPPER_PASSWORD needs at least 10 characters."; exit 1; fi
+          [ -n "$missing" ] || echo "go=1" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.go
+      - uses: actions/setup-python@v5
+        if: steps.ready.outputs.go
+        with: { python-version: "3.13" }
+      - name: Deploy
+        if: steps.ready.outputs.go
+        run: |
+          pip install -q modal==1.7.1
+          modal deploy deploy/modal_app.py

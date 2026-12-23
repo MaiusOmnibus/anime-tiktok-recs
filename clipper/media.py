@@ -4,6 +4,11 @@ import functools, hashlib, json, subprocess, wave
 from fractions import Fraction
 from pathlib import Path
 import numpy as np
+from . import config
+
+
+# FFmpeg starts one thread per core it can see, which on a shared cloud machine is far more than it may use
+LIMIT = ["-threads", str(config.THREADS)] if config.CLOUD else []
 
 
 def run(cmd, timeout=3600) -> str:
@@ -41,7 +46,7 @@ def sha256(path) -> str:
 def encoder() -> tuple[str, list[str]]:
     """First H.264 encoder that really works on this machine, hardware ones first."""
     options = [("h264_nvenc", ["-preset", "p5", "-cq", "20"]), ("h264_videotoolbox", ["-q:v", "62"]),
-               ("h264_qsv", ["-global_quality", "21"]), ("libx264", ["-preset", "fast", "-crf", "21"])]
+               ("h264_qsv", ["-global_quality", "21"]), ("libx264", ["-preset", "fast", "-crf", "21", *LIMIT])]
     for name, args in options:
         t = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=640x640:d=0.2", "-c:v", name, *args,
                             "-pix_fmt", "yuv420p", "-f", "null", "-"], capture_output=True)
@@ -54,7 +59,7 @@ def make_proxy(src, dst, info, start, dur):
     """Small 10 fps copy of one passage, for face tracking and exact scene cuts."""
     di = "yadif," if info["interlaced"] else ""
     run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", src, "-map", "0:v:0", "-vf", f"{di}fps=10,{_small(info)}",
-         "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-g", "20", dst])
+         "-an", "-c:v", "libx264", "-preset", "ultrafast", *LIMIT, "-crf", "20", "-g", "20", dst])
 
 
 def _small(info):
