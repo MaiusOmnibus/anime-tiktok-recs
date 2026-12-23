@@ -12,16 +12,16 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,Anton,96,&H00FFFFFF,&H0,&H00101010,&H80000000,0,0,0,0,100,100,1,0,1,7,3,5,90,150,0,1
-Style: Talk,Anton,72,&H00F4E6C8,&H0,&H00101010,&H80000000,0,0,0,0,100,100,1,0,1,6,2,5,90,150,0,1
-Style: Name,Anton,54,&H00FFFFFF,&H0,&H00101010,&H80000000,0,0,0,0,100,100,3,0,1,4,2,8,90,90,0,1
-Style: Sub,Anton,36,&H0032D7FF,&H0,&H00101010,&H80000000,0,0,0,0,100,100,2,0,1,3,1,8,90,90,0,1
-Style: Credit,Anton,28,&H00FFFFFF,&H0,&H00101010,&H80000000,0,0,0,0,100,100,1,0,1,3,1,8,90,90,0,1
+Style: Cap,Anton,124,&H00FFFFFF,&H0,&H00101010,&H80000000,0,0,0,0,100,100,1,0,1,7,3,5,90,150,0,1
+Style: Talk,Anton,88,&H00F4E6C8,&H0,&H00101010,&H80000000,0,0,0,0,100,100,1,0,1,6,2,5,90,150,0,1
+Style: Name,Anton,76,&H00FFFFFF,&H0,&H00101010,&H80000000,0,0,0,0,100,100,3,0,1,4,2,8,90,90,0,1
+Style: Sub,Anton,46,&H0032D7FF,&H0,&H00101010,&H80000000,0,0,0,0,100,100,2,0,1,3,1,8,90,90,0,1
+Style: Credit,Anton,36,&H00FFFFFF,&H0,&H00101010,&H80000000,0,0,0,0,100,100,1,0,1,3,1,8,90,90,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-CAP_POS, NAME_Y = (520, 1330), 190                  # clear of the apps' buttons, caption area and top bar
+CAP_POS, NAME_Y = (520, 1330), 180                  # clear of the apps' buttons, caption area and top bar
 
 
 def _t(s: float) -> str:
@@ -29,7 +29,7 @@ def _t(s: float) -> str:
     return f"{cs // 360000}:{cs // 6000 % 60:02}:{cs // 100 % 60:02}.{cs % 100:02}"
 
 
-def group(words: list[dict], max_words=3, max_chars=17) -> list[list[dict]]:
+def group(words: list[dict], max_words=3, max_chars=15) -> list[list[dict]]:
     out, cur = [], []
     for w in words:
         n = len(" ".join(x["word"] for x in cur + [w]).replace("*", ""))
@@ -47,7 +47,7 @@ def build(path: Path, phrases: list[dict], labels: list[dict]) -> Path:
     """phrases: {words, style}; words carry absolute times, *word* marks the accent colour."""
     ev = []
     for ph in phrases:
-        gs = group(ph["words"]) if ph["style"] == "Cap" else group(ph["words"], 5, 26)
+        gs = group(ph["words"]) if ph["style"] == "Cap" else group(ph["words"], 4, 20)
         for i, g in enumerate(gs):
             a, b = g[0]["start"], g[-1]["end"] + .12
             if i + 1 < len(gs) and gs[i + 1][0]["start"] - b < .35:

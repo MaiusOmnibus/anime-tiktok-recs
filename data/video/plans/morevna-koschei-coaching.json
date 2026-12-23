@@ -1,0 +1,37 @@
+{
+ "id": "morevna-koschei-coaching", "anime": "Morevna", "label": "Episode 3 - Underground", "category": "Hidden details and foreshadowing",
+ "voice": "am_michael", "speed": 1.13, "fps": 25, "pronounce": {"Koschei": "Koshay", "Morevna": "Morevna"},
+ "credit": "Footage: Morevna Ep. 3 by Morevna Project (CC BY-SA 4.0), edited",
+ "facts": {
+  "The voice praises Ivan and never answers 'Who is it?'": "Studio subtitles, Ep. 3, 5:53-7:19",
+  "Folktale: Ivan opens a forbidden door, Koschei hangs in chains, a drink frees him": "https://en.wikipedia.org/wiki/The_Death_of_Koschei_the_Deathless",
+  "The paper strip is a seal": "Interpretation, worded as 'looks like'"},
+ "segments": [
+  {"say": "This mechanic is rebuilding the *villain* by hand. And the villain is *coaching* him.", "shots": [
+    {"src": "morevna_ep3", "in": 410.9, "focus": 0.5}, {"src": "morevna_ep3", "in": 530.8, "focus": 0.5, "at": "villain"},
+    {"src": "morevna_ep3", "in": 440.0, "focus": 0.57, "at": "And"}, {"src": "morevna_ep3", "in": 397.2, "focus": 0.5, "at": "coaching"}]},
+  {"say": "This is *Morevna*, episode three. Ivan is home alone, with *one* rule.", "shots": [
+    {"src": "morevna_ep3", "in": 302.7}, {"src": "morevna_ep3", "in": 178.0, "focus": 0.47, "at": "Ivan"}]},
+  {"dialogue": "Feel free to go anywhere, but don't touch this key and don't unlock the door.", "src": "morevna_ep3", "in": 163.85, "out": 168.45, "focus": 0.47},
+  {"say": "Naturally, he breaks in with a *pickaxe*.", "shots": [
+    {"src": "morevna_ep3", "in": 327.0, "focus": 0.48}, {"src": "morevna_ep3", "in": 324.9, "focus": 0.45, "at": "he"}, {"src": "morevna_ep3", "in": 329.08, "focus": 0.32, "at": "pickaxe"}]},
+  {"say": "Behind the door, there's a machine with glowing *eyes*. But Ivan just sees a broken *engine*.", "shots": [
+    {"src": "morevna_ep3", "in": 344.4, "focus": 0.78}, {"src": "morevna_ep3", "in": 353.1, "at": "But"}]},
+  {"say": "Now listen to what it *says*.", "gap": 0.1, "shots": [{"src": "morevna_ep3", "in": 429.8, "focus": 0.62}]},
+  {"dialogue": "Certainly, you've got talent...", "src": "morevna_ep3", "in": 434.1, "out": 436.9, "focus": 0.62},
+  {"say": "Ivan asked who was there. It never *answered*. It just kept *praising* him, one bolt at a time.", "shots": [
+    {"src": "morevna_ep3", "in": 366.1, "focus": 0.58}, {"src": "morevna_ep3", "in": 397.6, "focus": 0.5, "at": "It"},
+    {"src": "morevna_ep3", "in": 418.5, "focus": 0.45, "at": "praising"}, {"src": "morevna_ep3", "in": 445.7, "focus": 0.66, "at": "bolt"}]},
+  {"say": "Then he finds a strip of paper across the hatch. It looks like a *seal*.", "shots": [
+    {"src": "morevna_ep3", "in": 473.5, "focus": 0.58}, {"src": "morevna_ep3", "in": 477.6, "focus": 0.51, "at": "It"}]},
+  {"dialogue": "What's up? You are almost there!", "src": "morevna_ep3", "in": 480.6, "out": 483.95, "focus": 0.51},
+  {"say": "So he rips it *off*.", "gap": 0.35, "shots": [{"src": "morevna_ep3", "in": 499.26, "focus": 0.5}]},
+  {"dialogue": "", "src": "morevna_ep3", "in": 529.6, "out": 532.2, "focus": 0.5},
+  {"say": "That's *Koschei* the Deathless. In the old Russian folktale, Ivan opens a forbidden door too, and finds him in *chains*, begging for a drink.", "shots": [
+    {"src": "morevna_ep3", "in": 586.7, "focus": 0.5}, {"src": "morevna_ep3", "in": 534.5, "at": "In"},
+    {"src": "morevna_ep3", "in": 340.2, "focus": 0.2, "at": "opens"}, {"src": "morevna_ep3", "in": 582.44, "focus": 0.42, "at": "finds"}]},
+  {"say": "The anime swaps the water for a *wrench*. He wasn't fixing an engine. He was opening a *cage*.", "gap": 1.3, "shots": [
+    {"src": "morevna_ep3", "in": 415.96, "focus": 0.45}, {"src": "morevna_ep3", "in": 431.98, "focus": 0.45, "at": "He"},
+    {"src": "morevna_ep3", "in": 525.2, "focus": 0.5, "at": "He"}, {"src": "morevna_ep3", "in": 589.75, "focus": 0.48, "at": "cage"}]}
+ ]
+}

@@ -133,7 +133,7 @@ def render(plan: dict, out: Path, preset: str = "medium", size=(1080, 1920)) -> 
         end = tl["dur"]
         labels = [{"style": "Name", "y": captions.NAME_Y, "start": 0, "end": end, "text": plan["anime"].upper()}]
         if plan.get("label"):
-            labels.append({"style": "Sub", "y": captions.NAME_Y + 76, "start": 0, "end": end, "text": plan["label"].upper()})
+            labels.append({"style": "Sub", "y": captions.NAME_Y + 104, "start": 0, "end": end, "text": plan["label"].upper()})
         if plan.get("credit"):
             labels.append({"style": "Credit", "y": 1500, "start": max(0, end - 4), "end": end, "text": plan["credit"]})
         ass = captions.build(td / "c.ass", tl["phrases"], labels)

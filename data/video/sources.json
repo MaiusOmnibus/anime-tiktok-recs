@@ -1,0 +1,16 @@
+{
+  "morevna_ep3": {
+    "title": "Morevna, Episode 3: Underground (v3.0.2, English)",
+    "path": "footage/morevna_ep3.mp4",
+    "sha1": "c7389806a9d5a798bfd8571e9aa056b4767bd4d1",
+    "url": "https://morevnaproject.org/anime/episode-3/",
+    "download_url": "https://archive.org/download/morevna-ep.-3-0-2-english/Morevna%20Ep.3-0-2%20English.mp4",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "permission_evidence": "Studio page: free to share and adapt for any purpose, even commercially. End credits (9:29): 'Derivative works are encouraged.'",
+    "restrictions": "Credit the studio, link the licence, say it was edited, and release the edited video under CC BY-SA 4.0 as well.",
+    "attribution": "Morevna Project, written and directed by Konstantin Dmitriev",
+    "music": ["Memories - Deadly Past (CC BY 3.0)", "Little Girl With Dark Hair - Gregoire Lourme (CC BY-SA 3.0)", "Young - Other Noises (CC BY-SA 3.0)", "The End of Mankind - Per Kiilstofte (CC BY 4.0)"],
+    "checked": "2026-12-23"
+  }
+}

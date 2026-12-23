@@ -1,10 +1,12 @@
 """Narration: Kokoro TTS plus word timings from forced alignment."""
 from __future__ import annotations
-import re
+import hashlib, re
+from pathlib import Path
 import numpy as np
 from . import setup_models
 
 SR = 24000
+CACHE = Path(__file__).resolve().parent.parent / "data/cache/tts"
 _sess = _tok = None
 
 
@@ -25,7 +27,11 @@ def _say(text: str, pronounce: dict[str, str]) -> str:
 
 
 def synth(text: str, voice: str = "am_michael", speed: float = 1.0, pronounce: dict | None = None) -> np.ndarray:
-    """One sentence -> mono float32 at 24 kHz, silence trimmed."""
+    """One sentence -> mono float32 at 24 kHz, silence trimmed. Cached on disk."""
+    key = hashlib.sha1(repr((text, voice, speed, sorted((pronounce or {}).items()))).encode()).hexdigest()
+    hit = CACHE / f"{key}.npy"
+    if hit.exists():
+        return np.load(hit)
     sess, tok = _load()
     ph = tok.phonemize(_say(text, pronounce or {}), "en-us")
     ids = tok.tokenize(ph)
@@ -36,7 +42,10 @@ def synth(text: str, voice: str = "am_michael", speed: float = 1.0, pronounce: d
                             "speed": np.array([speed], np.float32)})[0].reshape(-1)
     loud = np.flatnonzero(np.abs(audio) > 0.01)
     pad = int(0.04 * SR)
-    return audio[max(0, loud[0] - pad): loud[-1] + pad].astype(np.float32)
+    audio = audio[max(0, loud[0] - pad): loud[-1] + pad].astype(np.float32)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    np.save(hit, audio)
+    return audio
 
 
 def _estimate(words: list[str], dur: float) -> list[tuple[float, float]]:
