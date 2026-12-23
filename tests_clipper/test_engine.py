@@ -166,3 +166,19 @@ def test_same_video_and_similar_text():
     a = " ".join(f"{i:016x}" for i in range(1000, 1016))
     assert analyze.same_video(a, a) and not analyze.same_video(a, " ".join(["ffffffffffffffff"] * 16))
     assert highlights.similar(GOOD, GOOD) == 1 and highlights.similar(GOOD, DULL) < .1
+
+
+def test_local_model_cannot_sink_scores_or_invent_hooks(monkeypatch):
+    from clipper import highlights as h
+    text = "The thing I miss most from earth is running water and a sink"
+    def run(answers):
+        it = iter(answers)
+        monkeypatch.setattr(h, "ollama", lambda *a, **k: next(it))
+        pool = [{"text": text, "score": 86.0}, {"text": text, "score": 70.0}]
+        h.rerank(pool, ST)
+        return pool
+    flat = run([{"score": 20, "hook": "The cosmic price of space travel", "title": "Miss running water"}] * 2)
+    assert [c["score"] for c in flat] == [86.0, 70.0]
+    assert "llm_hook" not in flat[0] and flat[0]["llm_title"] == "Miss running water"
+    assert [c["score"] for c in run([{"score": 0}, {"score": 100}])] == [74.0, 82.0]
+    assert [c["score"] for c in run([{"score": "bad"}, None])] == [86.0, 70.0]

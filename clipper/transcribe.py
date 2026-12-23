@@ -64,6 +64,11 @@ def _words_from_tokens(r, off):
     return [w for w in words if re.search(r"\w", w["w"])]
 
 
+# Whisper copies the style of its prompt. Without one it can return no punctuation, and sentences cannot be found.
+PROMPTS = {"en": "Hello, and welcome. How are you? Good, thank you.", "es": "Hola, ¿qué tal? Bien, gracias.", "fr": "Bonjour, comment ça va ? Bien, merci.",
+           "de": "Hallo, wie geht es dir? Gut, danke.", "pt": "Olá, tudo bem? Sim, obrigado.", "it": "Ciao, come stai? Bene, grazie."}
+
+
 def transcribe(x: np.ndarray, st: dict) -> list[dict]:
     engine = st["transcriber"]
     if engine == "auto":
@@ -77,8 +82,9 @@ def transcribe(x: np.ndarray, st: dict) -> list[dict]:
     else:
         from faster_whisper import WhisperModel
         m = WhisperModel(st["whisper_model"], device="auto", compute_type="auto")
-        segs, _ = m.transcribe(x, language=st["language"], word_timestamps=True, vad_filter=True)
-        words = [{"w": w.word.strip(), "s": float(w.start), "e": float(w.end), "p": round(w.probability, 3)} for s in segs for w in s.words]
+        segs, _ = m.transcribe(x, language=st["language"], word_timestamps=True, vad_filter=True,
+                               initial_prompt=PROMPTS.get(st["language"]))
+        words = [{"w": w.word.strip(), "s": float(w.start), "e": float(w.end), "p": round(float(w.probability), 3)} for s in segs for w in s.words]
     for a, b in zip(words, words[1:]):             # monotonic, never overlapping, never absurdly long
         a["e"] = max(a["s"] + 0.06, min(a["e"], b["s"], a["s"] + 1.6))
     return apply_replacements(words, st["replacements"])

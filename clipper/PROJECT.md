@@ -19,9 +19,11 @@ NASA video iss072m261061434 (astronaut Don Pettit, public domain, 1080p60, 16 mi
 - Two-person video: camera switched to the other speaker at 20.4 s (true change 20.0 s), no false switches.
 - Running server, start to finish: upload, duplicate refused, clip made, hook/style/length edited, re-rendered, approved, exported to the ready-to-post folder.
 - YouTube discovery through the public channel feed, no key: 15 new videos listed, none downloaded.
+- Ollama llama3.2:3b: 12 moments rated in 64 s on 4 CPU cores. It gives nearly every clip the same score, so its scores only shift a clip (12 points at most) relative to the pool, and its hooks/titles are used only if every content word was said.
+- faster-whisper small on English: 40 s of speech in 8 s. Needs a punctuated prompt, otherwise it can return no punctuation. If Hugging Face's xet host is blocked, set HF_HUB_DISABLE_XET=1.
 
 ## Not tested against the real service yet
-YouTube, Twitch, Kick, TikTok, Instagram and Facebook calls are written from their documentation and tested with stand-ins only. They need keys. Ollama is also untested with a real model, as are the faster-whisper path (non-English speech) and hardware encoders.
+YouTube, Twitch, Kick, TikTok, Instagram and Facebook calls are written from their documentation and tested with stand-ins only. They need keys. Hardware encoders and non-English speech are also untested.
 
 ## Ideas for later
 Chunked TikTok uploads over 64 MB, choosing between several Facebook Pages, second language test, music.
