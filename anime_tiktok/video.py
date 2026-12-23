@@ -3,7 +3,7 @@
 Each 1080x1440 card sits on a blurred copy of itself in a 1080x1920 frame, with
 the topic above it and a slide between cards. If there is an audio file in
 assets/music/ (use only tracks you have the rights to), it is used as the
-soundtrack; otherwise the video has a silent track. Needs ffmpeg.
+soundtrack; otherwise music.py composes an original one. Needs ffmpeg.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
-from . import config, drive
+from . import config, drive, music as music_mod
 
 W, H = 1080, 1920
 CARD_Y = 260            # leaves room for the topic above and Shorts' buttons below
@@ -81,14 +81,15 @@ def build(project: str, heading: str | None = None) -> Path:
         if music:
             cmd += ["-stream_loop", "-1", "-i", str(music)]
         else:
-            cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
+            cmd += ["-i", str(music_mod.write(Path(tmp) / "music.wav", total, project))]
         parts, last = [], "0:v"
         for i in range(1, len(cards)):
             parts.append(f"[{last}][{i}:v]xfade=transition=slideleft:duration={SLIDE}:offset={step * i:.2f}[v{i}]")
             last = f"v{i}"
         parts.append(f"[{last}]format=yuv420p[v]")
-        fade = f"afade=t=out:st={total - 1:.2f}:d=1" if music else "anull"
-        parts.append(f"[{len(cards)}:a]{fade}[a]")
+        # YouTube's playback level, then a fade so the end isn't abrupt
+        parts.append(f"[{len(cards)}:a]atrim=0:{total:.2f},loudnorm=I=-14:TP=-1.5:LRA=11,"
+                     f"afade=t=out:st={total - 1:.2f}:d=1[a]")
         cmd += ["-filter_complex", ";".join(parts), "-map", "[v]", "-map", "[a]", "-t", f"{total:.2f}",
                 "-r", str(FPS), "-c:v", "libx264", "-preset", "medium", "-crf", "18",
                 "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", str(out)]
