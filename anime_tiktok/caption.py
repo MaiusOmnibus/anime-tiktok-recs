@@ -26,7 +26,7 @@ def build(topic: str, mode: str, items: list[AnimeInfo], extra_terms: list[str])
     for i, a in enumerate(items, 1):
         year = f" ({a.release_year})" if a.release_year else ""
         status = " – still airing" if a.status == "RELEASING" else ""
-        lines.append(f"{i}. {a.display_title}{year} • {a.episodes_label} • {a.primary_genre}{status}")
+        lines.append(f"{i}. {a.display_title}{year} • {a.episodes_label} • {a.genre_label}{status}")
     lines += ["", "Which one have you seen? Drop your rating in the comments ⬇️",
               "Save this for your watchlist 📌"]
     tags = list(BASE_TAGS)

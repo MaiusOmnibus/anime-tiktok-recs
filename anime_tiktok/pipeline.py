@@ -28,7 +28,7 @@ def make_one(media: dict, project: str, rank: int | None = None, preferred_genre
     info = info_mod.build_info(media, preferred_genres)
     title_slug = info_mod.slug(info.display_title)
     log(f"  • {info.display_title} ({info.release_year}) - {info.episodes_label}, "
-        f"{info.primary_genre}, {info.status_label}")
+        f"{info.genre_label}, {info.status_label}")
     S = drive.ensure_staging()
     orig_dir = S / "Original Screenshots" / project / title_slug
     cand_dir = orig_dir / "candidates"
@@ -68,7 +68,7 @@ def make_one(media: dict, project: str, rank: int | None = None, preferred_genre
     top, bottom = chosen[0], chosen[1]
     # (order already chosen so characters stay clear of the title band)
     compose.render(top.path, top.faces, bottom.path, bottom.faces, info.display_title,
-                   f"{info.episodes_label} • {info.primary_genre}", out,
+                   f"{info.episodes_label} • {info.genre_label}", out,
                    top.metrics.get("content_box"), bottom.metrics.get("content_box"))
     info_dir = S / "Anime Information" / project
     info_dir.mkdir(parents=True, exist_ok=True)
@@ -132,7 +132,7 @@ def finish(project: str, topic: str, mode: str, terms: list[str], results: list[
     summary = {
         "project": project, "topic": topic, "mode": mode,
         "anime": [{"title": i.display_title, "anilist_id": i.anilist_id, "episodes": i.episodes,
-                   "genre": i.primary_genre, "year": i.release_year, "status": i.status_label}
+                   "genre": i.primary_genre, "genres": i.prominent_genres, "year": i.release_year, "status": i.status_label}
                   for i in infos],
         "images": [str(r["image"]) for r in results],
         "caption": cap,

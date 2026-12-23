@@ -15,14 +15,43 @@ from datetime import datetime, timezone
 
 from . import anilist, jikan
 
-# When a show has several genres, AniList lists them alphabetically, so the
-# "primary" genre is chosen by how distinctive each genre is for a
-# recommendation post (most specific first). The topic's genre wins if present.
+# Tie-breaker and fallback order (most specific first) for genres whose
+# prominence can't be told apart from AniList's tag ranks.
 GENRE_PRIORITY = [
     "Mecha", "Sports", "Music", "Mahou Shoujo", "Horror", "Sci-Fi", "Psychological",
     "Mystery", "Thriller", "Romance", "Slice of Life", "Fantasy", "Supernatural",
     "Comedy", "Action", "Adventure", "Drama", "Ecchi",
 ]
+
+# AniList lists genres alphabetically with no weighting, but its tags carry a
+# community rank (0-100) for how central they are. A genre is as prominent as
+# its strongest matching tag: tag categories first, then individual tags.
+GENRE_TAG_CATEGORIES = {
+    "Action": ["Theme-Action"],
+    "Comedy": ["Theme-Comedy"],
+    "Drama": ["Theme-Drama"],
+    "Fantasy": ["Theme-Fantasy"],
+    "Mecha": ["Theme-Sci-Fi-Mecha"],
+    "Music": ["Theme-Arts-Music"],
+    "Romance": ["Theme-Romance"],
+    "Sci-Fi": ["Theme-Sci-Fi", "Theme-Sci-Fi-Mecha"],
+    "Slice of Life": ["Theme-Slice of Life"],
+    "Sports": ["Theme-Game-Sport", "Theme-Game-Card & Board Game"],
+}
+GENRE_TAGS = {
+    "Adventure": ["Travel"],
+    "Horror": ["Body Horror", "Cosmic Horror", "Gore", "Zombie"],
+    "Mahou Shoujo": ["Henshin"],
+    "Music": ["Idol"],
+    "Mystery": ["Detective"],
+    "Psychological": ["Philosophy", "Memory Manipulation", "Death Game", "Dissociative Identities"],
+    "Sci-Fi": ["Aliens", "Artificial Intelligence", "Cyborg", "Robots", "Space", "Time Manipulation"],
+    "Supernatural": ["Demons", "Ghost", "Urban Fantasy", "Vampire", "Youkai"],
+    "Thriller": ["Conspiracy", "Crime", "Death Game"],
+}
+MIN_GENRE_RANK = 70   # a tag this strong means the genre is a main part of the show
+MAX_GENRES = 3
+FILL_GENRES = 2       # show at least this many when the anime has them
 
 STATUS_LABEL = {
     "FINISHED": "Finished", "RELEASING": "Airing", "NOT_YET_RELEASED": "Not yet released",
@@ -40,6 +69,7 @@ class AnimeInfo:
     episodes: int
     episodes_label: str
     primary_genre: str
+    prominent_genres: list[str]   # primary first, what the card and caption show
     genres: list[str]
     release_year: int | None
     status: str
@@ -53,6 +83,10 @@ class AnimeInfo:
     verified_at: str
     verification: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+
+    @property
+    def genre_label(self) -> str:
+        return " / ".join(self.prominent_genres)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -69,14 +103,31 @@ def released_episodes(media: dict) -> int | None:
     return None
 
 
-def pick_primary_genre(genres: list[str], preferred: list[str] | None = None) -> str:
-    for g in preferred or []:
-        if g in genres:
-            return g
-    for g in GENRE_PRIORITY:
-        if g in genres:
-            return g
-    return genres[0] if genres else "Anime"
+def genre_rank(genre: str, tags: list[dict]) -> int:
+    """Rank (0-100) of the strongest tag pointing at this genre, 0 if none."""
+    categories = GENRE_TAG_CATEGORIES.get(genre, [])
+    names = GENRE_TAGS.get(genre, [])
+    return max((t.get("rank") or 0 for t in tags
+                if t.get("category") in categories or t["name"] in names), default=0)
+
+
+def pick_genres(genres: list[str], tags: list[dict], preferred: list[str] | None = None) -> list[str]:
+    """The show's most prominent genres, strongest first. Only genres AniList
+    lists for the show are used. The topic's genre always leads if present."""
+    preferred = preferred or []
+    ranks = {g: genre_rank(g, tags) for g in genres}
+
+    def order(g: str):
+        return (preferred.index(g) if g in preferred else len(preferred),
+                -ranks[g] if ranks[g] >= MIN_GENRE_RANK else 0,
+                GENRE_PRIORITY.index(g) if g in GENRE_PRIORITY else len(GENRE_PRIORITY))
+
+    ordered = sorted(genres, key=order)
+    strong = [g for g in ordered if g in preferred or ranks[g] >= MIN_GENRE_RANK]
+    weak = [g for g in ordered if g not in strong]
+    picked = strong[:MAX_GENRES]
+    picked += weak[:max(0, FILL_GENRES - len(picked))]
+    return picked or ["Anime"]
 
 
 def build_info(media: dict, preferred_genres: list[str] | None = None, cross_check: bool = True) -> AnimeInfo:
@@ -113,6 +164,7 @@ def build_info(media: dict, preferred_genres: list[str] | None = None, cross_che
                 warnings.append("English title taken from MyAnimeList.")
 
     genres = media.get("genres") or []
+    prominent = pick_genres(genres, media.get("tags") or [], preferred_genres)
     status = media["status"]
     return AnimeInfo(
         anilist_id=media["id"],
@@ -122,7 +174,8 @@ def build_info(media: dict, preferred_genres: list[str] | None = None, cross_che
         display_title=display,
         episodes=eps,
         episodes_label=f"{eps} Episode{'s' if eps != 1 else ''}" + ("+" if status == "RELEASING" else ""),
-        primary_genre=pick_primary_genre(genres, preferred_genres),
+        primary_genre=prominent[0],
+        prominent_genres=prominent,
         genres=genres,
         release_year=media.get("seasonYear") or (media.get("startDate") or {}).get("year"),
         status=status,
