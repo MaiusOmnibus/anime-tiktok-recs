@@ -1,4 +1,4 @@
-import json, os, time
+import json, os, subprocess, time
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
@@ -164,7 +164,7 @@ def test_oauth_state_and_private_files(monkeypatch):
     use(monkeypatch, [("oauth2.googleapis", {"access_token": "a", "refresh_token": "r", "expires_in": 3600})])
     state = dict(x.split("=") for x in url.split("?")[1].split("&"))["state"]
     assert oauth.finish(state, "code") == "youtube" and oauth.connected("youtube")
-    assert os.stat(config.dirs()["credentials"] / "youtube_token.json").st_mode & 0o077 == 0
+    assert_private(config.dirs()["credentials"] / "youtube_token.json")
 
 
 # ---- discovery
@@ -282,3 +282,12 @@ def test_api_rights_are_needed_to_clip(web, home):
     assert web.patch(f"/api/videos/{v}", json={"rights": "owned"}).status_code == 200
     assert web.post(f"/api/videos/{v}/clip").status_code == 200
     assert web.get("/api/overview").json()["jobs"][0]["kind"] == "clip"
+
+
+def assert_private(path):
+    """Only this person's account (and the system) may read the file with the tokens."""
+    if os.name != "nt":
+        assert os.stat(path).st_mode & 0o077 == 0
+        return
+    acl = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Acl -LiteralPath '{path}').Sddl"], capture_output=True, text=True, check=True).stdout
+    assert "D:" in acl and not [w for w in (";WD)", ";BU)", ";AU)") if w in acl], acl      # Everyone, Users, Authenticated Users
