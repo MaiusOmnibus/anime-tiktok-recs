@@ -68,9 +68,16 @@ def _about(link):
     return title, seconds, channel
 
 
+def _read(text):
+    link = links.read(text)
+    if link["kind"] == "file":
+        discovery._public(link["url"])                # checked again when it is opened, and after every redirect
+    return link
+
+
 def inspect(text, count=None) -> dict:
     """What would happen with this link, before anything happens."""
-    link, count = links.read(text), count or db.settings()["clips_per_video"]
+    link, count = _read(text), count or db.settings()["clips_per_video"]
     title, seconds, channel = _about(link)
     way = "original" if link["kind"] in links.ORIGINAL else "twitch_clip" if link["kind"] == "twitch_clip" and oauth.connected("twitch") else "service"
     old = db.one("SELECT v.id, v.file, v.title, (SELECT COUNT(*) FROM clips k WHERE k.video_id=v.id) clips FROM videos v WHERE (platform=? AND external_id=?) OR url=? ORDER BY id DESC", link["kind"], link["id"], link["url"])
@@ -129,7 +136,7 @@ def start(b) -> int:
 
 
 def _start(b) -> int:
-    link = links.read(b.get("url"))
+    link = _read(b.get("url"))
     basis, note, credit = (str(b.get(k) or d).strip() for k, d in (("rights", "unverified"), ("note", ""), ("credit", "")))
     rights.validate(basis, note, credit)
     if basis == "unverified":

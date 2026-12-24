@@ -2,18 +2,21 @@
 
   python deploy/check_cloud.py http://localhost:8420     with CLIPPER_PASSWORD set
 """
-import http.cookiejar, json, os, sys, time, urllib.error, urllib.request
+import json, os, sys, time, urllib.error, urllib.request
 
 BASE = sys.argv[1].rstrip("/")
 YOUTUBE = {"url": "https://youtu.be/G5CAAY-unN4", "rights": "cc_by", "note": "Creative Commons Attribution on YouTube", "credit": "Blender, CC BY", "may_download": True, "count": 1}
 ARCHIVE = {"url": "https://archive.org/details/NPC-16049", "rights": "public_domain", "note": "Marked public domain at the Internet Archive", "may_download": True, "count": 1}
-web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+COOKIE = {}                                           # kept by hand: the server marks it as "only over HTTPS", which this local test does not have
 
 
 def call(path, body=None, method=None, raw=False):
-    r = urllib.request.Request(f"{BASE}/api/{path}", json.dumps(body).encode() if body is not None else None, {"Content-Type": "application/json"}, method=method)
+    r = urllib.request.Request(f"{BASE}/api/{path}", json.dumps(body).encode() if body is not None else None, {"Content-Type": "application/json", **COOKIE}, method=method)
     try:
-        with web.open(r, timeout=60) as a:
+        with urllib.request.urlopen(r, timeout=60) as a:
+            if a.headers["Set-Cookie"]:
+                assert "Secure" in a.headers["Set-Cookie"] and "HttpOnly" in a.headers["Set-Cookie"]
+                COOKIE["Cookie"] = a.headers["Set-Cookie"].split(";")[0]
             return a.read() if raw else json.load(a)
     except urllib.error.HTTPError as e:
         if e.code == 400:
@@ -54,7 +57,7 @@ def bring_in(what, b):
 
 for _ in range(90):
     try:
-        web.open(BASE + "/healthz", timeout=5); break
+        urllib.request.urlopen(BASE + "/healthz", timeout=5); break
     except OSError:
         time.sleep(1)
 try:

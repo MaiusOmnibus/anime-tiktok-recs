@@ -142,6 +142,12 @@ def test_refuses_malicious_links(web, url):
     assert web.post("/api/links", json={"url": url}).status_code == 400 and web.post("/api/imports", json={"url": url, **OWN}).status_code == 400
 
 
+def test_server_does_not_open_its_own_network(web, monkeypatch):
+    monkeypatch.setattr(config, "CLOUD", True)
+    for u in ("https://169.254.169.254/latest", "https://10.0.0.5/a.mp4", "https://127.0.0.1/a.mp4"):
+        assert "public internet" in web.post("/api/links", json={"url": u}).json()["detail"] and web.post("/api/imports", json={"url": u, **OWN}).status_code == 400
+
+
 def test_link_never_becomes_an_option_or_another_site():
     a = ytdlp._args("youtube")
     assert a[a.index("--use-extractors") + 1] == "youtube" and "generic" not in " ".join(ytdlp.SOURCES.values()) and "--no-cookies" in a and "--ignore-config" in a
