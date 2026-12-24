@@ -15,6 +15,24 @@ python -m anime_tiktok history
 python -m anime_tiktok mark-posted "2026-12-19 - 5 underrated isekai anime"
 ```
 
+## Automatic category rotation
+
+```bash
+python -m anime_tiktok plan      # what comes next, with a shortlist
+python -m anime_tiktok auto      # build it, no input needed
+```
+
+* 24 regular categories (`anime_tiktok/categories.py`) take turns. The one used is picked at random from the
+  5 unused for longest, and two similar categories never follow each other.
+* Every 5th post is special: a theme ("5 Anime Where the Villain Is Right") or a new category found
+  from tags that are unusually common among trending anime.
+* Each post mixes trending, popular and lesser-known shows. Every anime must pass its category's rules
+  (genre, tag strength, year, score, popularity, no sequel) on AniList.
+* Claims a database can't prove, such as "gets better every episode", need researched picks with sources
+  (`auto --research FILE`, see DAILY_RUN.md). Without them, those categories are skipped, not guessed.
+* The rotation is read from `data/history.json`, which now also stores each entry's `category`. Anime
+  in the history are never used again.
+
 ## What happens for a topic
 
 1. **Parse the topic**: count, mode (underrated / popular / best / recent / "like X"),
