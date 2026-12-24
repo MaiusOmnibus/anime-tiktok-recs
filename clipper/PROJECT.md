@@ -17,6 +17,11 @@ Read this first when continuing the work. Usage is in README.md.
 * `persist.py` copies the database to the volume after each change; `deploy/modal_app.py` holds a lease so two containers never work at once. A post is only sent after its state is saved.
 * Not included online: Ollama. Its small model added little and would multiply the memory cost.
 
+## Windows PC (current choice of the owner: free, no card)
+* `Start Clipper.bat` runs `deploy/windows/clipper.ps1`: private Python, FFmpeg and models, no administrator rights except for Microsoft's C++ runtime if it is missing. Downloads are pinned by checksum.
+* `serve --host home` lets other devices in only when a password is set.
+* `.github/workflows/test-windows.yml` installs it on a clean Windows machine and makes a real clip. The Modal workflow stays available and does nothing without its secrets.
+
 ## Data (`clipper_data/`, not in git)
 `clipper.db` (tables: creators, videos, clips, posts, metrics, jobs, logs, costs, settings), `sources/`, `work/<video>/` (cached analysis, safe to delete), `clips/`, `inbox/`, `credentials/`.
 

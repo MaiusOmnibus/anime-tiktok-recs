@@ -23,6 +23,10 @@ python -m clipper clip 1
 python -m clipper list
 ```
 
+## On a Windows PC
+
+Double-click `Start Clipper.bat`. Details, and how to reach it from a phone: `deploy/windows/README.md`.
+
 ## From your phone
 
 `deploy/README.md` puts the same dashboard online with a password, so it works without a computer. It can be added to the home screen as an app.

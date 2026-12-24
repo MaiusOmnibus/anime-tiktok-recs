@@ -30,6 +30,7 @@ jobs:
           & "$app\tools\uv.exe" pip install -q --python "$app\venv\Scripts\python.exe" pytest httpx
           & "$app\venv\Scripts\python.exe" -m pytest -q tests_clipper
       - name: Make a clip through the dashboard
+        if: success() || failure()
         shell: pwsh
         working-directory: Clipper test folder
         run: |
