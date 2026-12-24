@@ -39,7 +39,9 @@ CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY, created REAL, seen REA
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 """
 ADDED = {"jobs": {"auto": "INTEGER DEFAULT 0", "attempts": "INTEGER DEFAULT 0", "progress": "REAL DEFAULT 0", "stage": "TEXT"}, "posts": {"now": "INTEGER DEFAULT 0"},
-         "clips": {"source": "TEXT", "origin": "TEXT"}}        # source: the clip has its own footage file, made by a service
+         "clips": {"source": "TEXT", "origin": "TEXT"},         # source: the clip has its own footage file; origin: a service chose it
+         "videos": {"temp": "INTEGER DEFAULT 0", "asked": "REAL"},       # temp: footage is deleted after clipping and can be fetched again; asked: last download
+         "creators": {"download": "INTEGER DEFAULT 0"}, "imports": {"channel": "TEXT", "duration": "REAL"}}
 JSON_COLS = {"features", "plan", "qc", "engagement", "args", "hashtags", "opt", "memo", "found", "origin"}
 
 

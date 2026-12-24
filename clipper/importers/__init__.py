@@ -1,24 +1,27 @@
 """Turns a pasted link into clips.
 
-Three ways, chosen by what the link points to:
+The ways, chosen by what the link points to:
   original     Google Drive, Dropbox and direct file links: the file itself is fetched and Clipper does everything. Free.
   twitch_clip  clips of your own Twitch channel, through Twitch's official download endpoint. Free.
-  a service    YouTube and other video pages. These sites do not allow downloading, so a clipping service that you have an
-               account with opens the link and returns finished moments. Clipper adds subtitles, hook, checks and review.
+  ytdlp        YouTube and other video pages, when the owner allows the download: yt-dlp fetches the original. Free.
+  a service    The same pages: a clipping service that you have an account with opens the link and returns finished
+               moments. Clipper adds subtitles, hook, checks and review.
 
 Nothing is sent to a service unless you ask for it, and never twice: the state of every import is written down before and
 after each step that can cost credits.
 """
 from __future__ import annotations
-import time, types
+import calendar, threading, time, types
 from pathlib import Path
 from .. import config, db, discovery, http, pipeline, rights
 from ..publish import oauth
-from . import klap, links, opusclip, reap, service, twitch_clip, vizard
+from . import klap, links, opusclip, reap, service, twitch_clip, vizard, ytdlp
 from .service import Later, Problem
 
 SERVICES: dict[str, types.ModuleType] = {"vizard": vizard, "reap": reap, "klap": klap, "opusclip": opusclip}      # free plan first
 FIELDS = ("api_key", "org_id", "template_id")
+LOCK = threading.Lock()                               # two taps on the button make one import
+PAUSE = 6 * 3600                                      # the automation leaves a site alone this long after it turned us away
 BUSY = ("queued", "sending", "processing", "fetching")
 OEMBED = {"youtube": "https://www.youtube.com/oembed", "vimeo": "https://vimeo.com/api/oembed.json", "tiktok": "https://www.tiktok.com/oembed"}
 OWN = {"youtube": ("Your own video? Download it in YouTube Studio, or let Google Takeout put the originals into your Google Drive, then paste that link", "https://studio.youtube.com"),
@@ -31,17 +34,24 @@ def connected(name) -> bool:
 
 def offers(kind, count) -> list[dict]:
     """The services that can open this kind of link, connected ones first."""
+    own = [{"id": "ytdlp", "name": ytdlp.NAME, "connected": True, "free": True, "trim": False, "cost": ytdlp.COST, "price": None, "site": ytdlp.SITE, "key_page": None, "blocked": blocked(kind)}] if kind in ytdlp.SOURCES else []
     out = [{"id": n, "name": s.NAME, "connected": connected(n), "free": s.FREE, "trim": s.TRIM, "cost": s.COST, "price": s.PRICE(count) if hasattr(s, "PRICE") else None, "site": s.SITE, "key_page": s.KEY_PAGE}
            for n, s in SERVICES.items() if kind in s.SOURCES]
-    return sorted(out, key=lambda o: not o["connected"])
+    return own + sorted(out, key=lambda o: not o["connected"])
+
+
+def blocked(kind, now=None) -> bool:
+    """Did this kind of site turn the server away lately?"""
+    return any((i["memo"] or {}).get("blocked") for i in db.query("SELECT memo FROM imports WHERE service='ytdlp' AND kind=? AND finished>?", kind, (now or time.time()) - PAUSE))
 
 
 def _about(link):
-    """Title and length from public information. Never essential."""
-    title = seconds = None
+    """Title, length and channel from public information. Never essential."""
+    title = seconds = channel = None
     try:
         if link["kind"] in OEMBED:
-            title = http.get(OEMBED[link["kind"]], {"url": link["url"], "format": "json"}).get("title")
+            d = http.get(OEMBED[link["kind"]], {"url": link["url"], "format": "json"})
+            title, channel = d.get("title"), d.get("author_name")
     except http.ApiError as e:
         if link["kind"] == "youtube" and e.status in (400, 404):
             raise Problem("YouTube has no public video at this link. It may be private, deleted or mistyped") from None
@@ -55,16 +65,16 @@ def _about(link):
             title, seconds = v["title"], discovery.twitch.seconds(v["duration"])
     except (http.ApiError, http.Unreachable, http.NotConnected, LookupError, TypeError):
         pass
-    return title, seconds
+    return title, seconds, channel
 
 
 def inspect(text, count=None) -> dict:
     """What would happen with this link, before anything happens."""
     link, count = links.read(text), count or db.settings()["clips_per_video"]
-    title, seconds = _about(link)
-    way = "original" if link["kind"] in links.ORIGINAL else "twitch_clip" if link["kind"] == "twitch_clip" else "service"
+    title, seconds, channel = _about(link)
+    way = "original" if link["kind"] in links.ORIGINAL else "twitch_clip" if link["kind"] == "twitch_clip" and oauth.connected("twitch") else "service"
     old = db.one("SELECT v.id, v.file, v.title, (SELECT COUNT(*) FROM clips k WHERE k.video_id=v.id) clips FROM videos v WHERE (platform=? AND external_id=?) OR url=? ORDER BY id DESC", link["kind"], link["id"], link["url"])
-    return {**link, "way": way, "title": title, "seconds": seconds, "services": offers(link["kind"], count) if way == "service" else [], "twitch": oauth.connected("twitch"),
+    return {**link, "way": way, "title": title, "seconds": seconds, "channel": channel, "services": offers(link["kind"], count) if way == "service" else [], "twitch": oauth.connected("twitch"),
             "video": old and {"id": old["id"], "title": old["title"], "clips": old["clips"], "footage": bool(old["file"])}, "instead": instead(link["kind"])}
 
 
@@ -95,8 +105,16 @@ def _options(b, name):
     return {"count": n, "start": a, "end": z}
 
 
+def _opens(name, kind):
+    return kind in (ytdlp if name == "ytdlp" else SERVICES.get(name, types.SimpleNamespace(SOURCES=()))).SOURCES
+
+
 def _agree(name, count, b):
     """A service with a price per video only starts after exactly this price was confirmed."""
+    if name == "ytdlp":
+        if b.get("rights") != "owned" and not b.get("may_download"):
+            raise Problem("First confirm that the owner allows you to download this video")
+        return
     s = SERVICES[name]
     if not connected(name):
         raise Problem(f"Connect {s.NAME} in Settings first")
@@ -106,6 +124,11 @@ def _agree(name, count, b):
 
 def start(b) -> int:
     """Creates an import from what the page sent. Returns its id."""
+    with LOCK:
+        return _start(b)
+
+
+def _start(b) -> int:
     link = links.read(b.get("url"))
     basis, note, credit = (str(b.get(k) or d).strip() for k, d in (("rights", "unverified"), ("note", ""), ("credit", "")))
     rights.validate(basis, note, credit)
@@ -115,10 +138,15 @@ def start(b) -> int:
     same = db.one(f"SELECT id FROM imports WHERE url=? AND status IN({','.join('?' * len(BUSY))})", link["url"], *BUSY)
     if same:
         return same["id"]
+    old = db.one("SELECT id, title, status, file, (SELECT COUNT(*) FROM clips k WHERE k.video_id=v.id) clips FROM videos v WHERE (platform=? AND external_id=?) OR url=? ORDER BY id DESC", link["kind"], link["id"], link["url"])
+    if old and (old["status"] == "processing" or db.one("SELECT id FROM jobs WHERE kind='clip' AND ref=? AND status IN('queued','running')", old["id"])):
+        raise Problem("Clipper is already making clips from this video")
+    if old and old["clips"] and not b.get("again"):
+        raise Problem(f"This video already has {old['clips']} {'clip' if old['clips'] == 1 else 'clips'}. Tick “Make more clips from it” if you want others")
     opt = {"rights": basis, "note": note, "credit": credit}
     if link["kind"] in links.ORIGINAL:
         return db.insert("imports", service="original", kind=link["kind"], url=link["url"], title=title or None, opt=opt)
-    if link["kind"] == "twitch_clip":
+    if link["kind"] == "twitch_clip" and b.get("service") != "ytdlp" and (oauth.connected("twitch") or not b.get("may_download")):
         if not oauth.connected("twitch"):
             raise Problem("Sign in with Twitch in Settings first. Then clips of your own channel can be fetched for free")
         name = "twitch_clip"
@@ -128,7 +156,7 @@ def start(b) -> int:
             raise Problem(f"None of the supported services can open {link['name']} links. Upload the video file, or paste a Google Drive or Dropbox link to it")
         if not name:
             raise Problem(f"{link['name']} does not allow downloading, so this needs a clipping service. Connect one in Settings, or upload the video file")
-        if name not in SERVICES or link["kind"] not in SERVICES[name].SOURCES:
+        if not _opens(name, link["kind"]):
             raise Problem("This service cannot open this link. Choose another one")
         opt.update(_options(b, name))
         _agree(name, opt["count"], b)
@@ -156,14 +184,14 @@ def _fail(i, was, why, **v):
 
 
 def label(name):
-    return SERVICES[name].NAME if name in SERVICES else "Twitch" if name == "twitch_clip" else "Download"
+    return SERVICES[name].NAME if name in SERVICES else ytdlp.NAME if name == "ytdlp" else "Twitch" if name == "twitch_clip" else "Download"
 
 
 def step(queue, now=None) -> None:
     """Moves every import on by at most one step. Only small web requests happen here; video work goes to a job."""
     now = now or time.time()
     for i in db.query("SELECT * FROM imports WHERE status IN('queued','processing') AND next<=? ORDER BY id", now):
-        if i["service"] == "original":
+        if i["service"] in ("original", "ytdlp"):
             if _set(i["id"], "queued", status="fetching", note="Downloading"):
                 queue("link", i["id"])
         elif i["service"] == "twitch_clip":
@@ -235,9 +263,90 @@ def _poll(i, queue, now):
         queue("deliver", i["id"])
 
 
+def page(i, queue):
+    """Job: fetches the original behind a page link with yt-dlp and starts clipping. A hiccup is tried again later, a refusal is not."""
+    o, vid, name = i["opt"], i["video_id"], links.NAMES[i["kind"]]
+    video, memo = db.get("videos", vid), i["memo"] or {}
+    stem = config.dirs()["sources"] / f"download-{i['id']}"
+    try:
+        rights.require(video)
+        if not (video["file"] and Path(video["file"]).exists()):
+            db.progress(f"Asking {name} about the video")
+            d = ytdlp.look(i["kind"], name, i["url"])
+            about = ytdlp.facts(d)
+            db.update("imports", i["id"], title=about["title"] or i["title"], channel=about["channel"], duration=about["duration"])
+            db.update("videos", vid, title=about["title"] or video["title"], duration=about["duration"], asked=time.time(), credit=video["credit"] or about["channel"] or "")
+            if about["thumb"]:
+                ytdlp.thumbnail(about["thumb"], thumb(vid))
+            ytdlp.allowed(d, i["kind"], name, o["rights"])
+            if o.get("auto") and (about["duration"] or 0) < 2 * db.settings()["clip_min_s"]:
+                raise ytdlp.Refused("Too short to cut clips from")
+            db.span(0.05, 0.95)
+            path = ytdlp.fetch(d, i["kind"], name, stem, lambda part, text: db.progress(text, part))
+            db.span(0.95, 1); db.progress("Checking the file")
+            v = db.get("videos", vid)
+            pipeline.import_file(path, v["title"], v["rights"], v["rights_note"], v["credit"], video_id=vid, move=True)
+            db.update("videos", vid, temp=1)
+    except ytdlp.Hiccup as e:
+        n = memo.get("tries", 0) + 1
+        if e.old:
+            try:
+                ytdlp.update()
+            except Exception as x:
+                db.log("import", f"yt-dlp could not be updated: {x}", "warn")
+        if n < ytdlp.TRIES:
+            _set(i["id"], "fetching", status="queued", next=time.time() + e.wait * n, memo={**memo, "tries": n}, note=f"{e}. Trying again soon ({n + 1} of {ytdlp.TRIES})")
+            return db.log("import", f"{i['title']}: {e}. Trying again", "warn")
+        ytdlp.clear(stem)
+        _fail(i, "fetching", f"{e}. Tried {n} times")
+        raise ValueError(str(e)) from None
+    except Exception as e:
+        ytdlp.clear(stem)
+        _fail(i, "fetching", str(e), memo={**memo, "blocked": getattr(e, "blocked", False)})
+        raise ValueError(str(e)) from None
+    ytdlp.clear(stem)
+    db.update("imports", i["id"], status="done", note=None, finished=time.time())
+    queue("clip", vid, auto=bool(o.get("auto")), count=o.get("count"))
+
+
+def thumb(video_id) -> Path:
+    return config.dirs()["sources"] / f"thumb-{video_id}.jpg"
+
+
+def again(video_id, count=None) -> int:
+    """More clips from a video whose downloaded original was deleted after the first ones."""
+    v = db.get("videos", video_id)
+    rights.require(v)
+    return start({"url": v["url"], "title": v["title"], "rights": v["rights"], "note": v["rights_note"], "credit": v["credit"], "count": count, "service": "ytdlp", "may_download": bool(v["temp"]), "again": True})
+
+
+def monitor(now=None) -> int | None:
+    """Automation: fetches the next new video of a creator who allows downloading, one at a time and a few per day."""
+    now, limit = now or time.time(), db.settings()["auto_downloads_per_day"]
+    if db.one("SELECT COUNT(*) n FROM imports WHERE service='ytdlp' AND created>? AND opt LIKE '%\"auto\": true%'", now - 86400)["n"] >= limit or db.one(f"SELECT id FROM imports WHERE service='ytdlp' AND status IN({','.join('?' * len(BUSY))})", *BUSY):
+        return None
+    for v in db.query("""SELECT v.*, c.created since FROM videos v JOIN creators c ON c.id=v.creator_id WHERE c.active=1 AND c.download=1 AND v.rights!='unverified'
+                         AND v.status='needs_footage' AND v.file IS NULL AND v.asked IS NULL ORDER BY v.id"""):
+        if v["platform"] not in ytdlp.SOURCES or blocked(v["platform"], now) or _date(v["published"]) < v["since"] - 86400:
+            continue                                  # older videos stay listed; paste their link or press the button to use them
+        db.update("videos", v["id"], asked=now)
+        with LOCK:
+            return db.insert("imports", service="ytdlp", kind=v["platform"], url=links.read(v["url"])["url"], title=v["title"], video_id=v["id"], opt={"rights": v["rights"], "note": v["rights_note"], "credit": v["credit"], "auto": True})
+
+
+def _date(text) -> float:
+    try:
+        return calendar.timegm(time.strptime(str(text)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return 0
+
+
 def original(i_id, queue):
     """Job: fetches the file behind a link and starts clipping."""
     i = db.get("imports", i_id)
+    if i["service"] == "ytdlp":
+        db.update("imports", i_id, status="fetching", error=None)
+        return page(i, queue)
     db.update("imports", i_id, status="fetching", error=None)
     o = i["opt"]
     try:
@@ -311,12 +420,15 @@ def retry(i_id, b):
     if i["status"] != "failed":
         raise ValueError("this import is not waiting for a new try")
     name = b.get("service") or i["service"]
-    if name != i["service"] and (name not in SERVICES or i["kind"] not in SERVICES[name].SOURCES):
+    if name != i["service"] and not _opens(name, i["kind"]):
         raise Problem("This service cannot open this link. Choose another one")
     v = dict(status="queued", error=None, note=None, next=0, finished=None)
     if name == i["service"] and i["external_id"]:
         v["status"] = "processing"
         v["sent"] = time.time()
+    elif name == "ytdlp":
+        _agree(name, 1, {**i["opt"], **b, **({"may_download": True} if name == i["service"] else {})})
+        v.update(service=name, memo={}, external_id=None, found=None, opt={k: x for k, x in i["opt"].items() if k != "auto"})
     elif name in SERVICES:
         opt = {**i["opt"], **_options({**i["opt"], **b}, name)}
         _agree(name, opt["count"], b)
@@ -331,6 +443,9 @@ def listing() -> list[dict]:
         i["paid"] = bool(i.pop("external_id"))        # accepted before: trying again costs nothing
         i["name"], i["source"] = label(i["service"]), links.NAMES.get(i["kind"], "")
         i["clips"] = db.one("SELECT COUNT(*) n FROM clips WHERE video_id=?", i["video_id"])["n"] if i["video_id"] else 0
+        j = i["status"] in ("fetching", "done") and db.one("SELECT stage, progress, status, started FROM jobs WHERE status IN('queued','running') AND (kind IN('link','deliver') AND ref=? OR kind='clip' AND ref=?) ORDER BY status='running' DESC", i["id"], i["video_id"])
+        i["job"], i["thumb"] = j or None, bool(i["video_id"]) and thumb(i["video_id"]).exists()
+        i["asks"] = i["service"] != "ytdlp" and i["opt"].get("rights") != "owned"      # switching to yt-dlp needs the owner's yes
         i["instead"] = instead(i["kind"], i["service"]) if i["status"] == "failed" else []
         for k in ("memo", "found", "opt", "next"):
             i.pop(k)

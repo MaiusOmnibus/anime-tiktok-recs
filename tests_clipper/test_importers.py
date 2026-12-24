@@ -79,10 +79,10 @@ def test_refuses_what_is_not_one_video(text):
 
 def test_inspect_sends_nothing_and_shows_choices(web, net):
     d = web.post("/api/links", json={"url": YT}).json()
-    assert d["way"] == "service" and d["title"] == "A talk" and d["services"][0]["id"] == "vizard" and not d["services"][0]["connected"]
+    assert d["way"] == "service" and d["title"] == "A talk" and [s["id"] for s in d["services"]][:2] == ["ytdlp", "vizard"] and not d["services"][1]["connected"]
     key("klap")
     s = web.post("/api/links", json={"url": YT, "count": 3}).json()["services"]
-    assert s[0]["id"] == "klap" and s[0]["price"] == 2.84
+    assert s[1]["id"] == "klap" and s[1]["price"] == 2.84
     assert web.post("/api/links", json={"url": "https://archive.org/a.mp4"}).json()["way"] == "original"
     assert {m for m, u, *_ in net.calls} == {"GET"} and all("oembed" in u for _, u, *_ in net.calls)
     net.on("GET", "oembed", http.ApiError(400, "Bad Request"))
@@ -94,10 +94,11 @@ def test_rights_key_and_price_come_first(web, net):
     add = lambda **b: web.post("/api/imports", json={"url": YT, **b})
     assert "why you may reuse" in add().json()["detail"]
     assert add(rights="permission").status_code == 400                      # needs a note
-    assert "Connect one in Settings" in add(**OWN).json()["detail"]
+    vimeo = lambda: web.post("/api/imports", json={"url": "https://vimeo.com/12345", **OWN}).json()["detail"]      # yt-dlp is not used there
+    assert "Connect one in Settings" in vimeo()
     assert "Connect Vizard" in add(**OWN, service="vizard").json()["detail"]
     key("klap")
-    assert "Connect one" in add(**OWN).json()["detail"]                     # a paid service is never picked on its own
+    assert "Connect one" in vimeo()                     # a paid service is never picked on its own
     assert "up to $2.84" in add(**OWN, service="klap").json()["detail"] and "up to $2.84" in add(**OWN, service="klap", accept_cost=1).json()["detail"]
     assert "None of the supported services" in web.post("/api/imports", json={"url": "https://kick.com/a/videos/b", **OWN}).json()["detail"]
     assert not db.query("SELECT * FROM imports") and net.count("POST", "") == 0
@@ -109,7 +110,7 @@ def test_vizard_from_link_to_clips(web, net, monkeypatch):
     key("vizard")
     net.on("POST", "project/create", {"code": 2000, "projectId": 17861706})
     net.on("GET", "project/query/17861706", {"code": 1000, "videos": []})
-    i = web.post("/api/imports", json={"url": YT, **OWN, "count": 2, "start": 60, "end": 600}).json()["id"]
+    i = web.post("/api/imports", json={"url": YT, **OWN, "service": "vizard", "count": 2, "start": 60, "end": 600}).json()["id"]
     assert web.post("/api/imports", json={"url": "https://youtu.be/dQw4w9WgXcQ", **OWN}).json()["id"] == i      # pasted twice
     run()
     m, u, _, h, b = next(c for c in net.calls if c[0] == "POST")
@@ -149,7 +150,7 @@ def test_failure_gives_reason_and_other_ways(web, net):
     d = web.get("/api/imports").json()[0]
     assert d["status"] == "failed" and "no credits left" in d["error"] and not d["paid"]
     ways = d["instead"]
-    assert [w["id"] for w in ways if w["do"] == "service" and w["connected"]] == ["klap"] and {"open", "upload", "paste"} <= {w["do"] for w in ways}
+    assert [w["id"] for w in ways if w["do"] == "service" and w["connected"]] == ["ytdlp", "klap"] and {"open", "upload", "paste"} <= {w["do"] for w in ways}
     assert "charges up to" in web.post(f"/api/imports/{i}/retry", json={"service": "klap"}).json()["detail"]
     net.on("POST", "video-to-shorts", {"id": "task_1", "status": "processing"})
     assert web.post(f"/api/imports/{i}/retry", json={"service": "klap", "accept_cost": 2.84}).status_code == 200
@@ -159,7 +160,7 @@ def test_failure_gives_reason_and_other_ways(web, net):
 
 def test_uncertain_send_is_not_repeated(web, net):
     key("vizard")
-    new = lambda n: web.post("/api/imports", json={"url": f"https://youtu.be/{n:011d}", **OWN}).json()["id"]
+    new = lambda n: web.post("/api/imports", json={"url": f"https://youtu.be/{n:011d}", "service": "vizard", **OWN}).json()["id"]
     net.on("POST", "project/create", http.Unreachable("timed out"))
     a = new(1); run(); run()
     assert state(a)["status"] == "failed" and "look in your Vizard account" in state(a)["error"] and net.count("POST", "create") == 1
@@ -179,7 +180,7 @@ def test_uncertain_send_is_not_repeated(web, net):
 def test_accepted_work_is_not_ordered_again(web, net):
     key("vizard")
     net.on("POST", "project/create", {"code": 2000, "projectId": 5})
-    i = web.post("/api/imports", json={"url": YT, **OWN}).json()["id"]; run()
+    i = web.post("/api/imports", json={"url": YT, "service": "vizard", **OWN}).json()["id"]; run()
     net.on("GET", "query/5", {"code": 4001, "errMsg": "Invalid API key"}); run(time.time() + 60)
     assert state(i)["status"] == "failed" and "did not accept the API key" in state(i)["error"] and web.get("/api/imports").json()[0]["paid"]
     net.on("GET", "query/5", http.Unreachable("offline"))

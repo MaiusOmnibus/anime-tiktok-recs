@@ -25,7 +25,7 @@ def import_file(path, title=None, rights_basis="unverified", note="", credit="",
                 dst.hardlink_to(path)                 # no second copy of a large file on the same disk
             except OSError:
                 shutil.copy2(path, dst)
-    vals = dict(file=str(dst), sha256=digest, duration=info["duration"], rights=rights_basis, rights_note=note, credit=credit, status="ready", error=None)
+    vals = dict(file=str(dst), sha256=digest, duration=info["duration"], rights=rights_basis, rights_note=note, credit=credit, status="ready", error=None, temp=0)
     if video_id:
         if rights_basis == "unverified":              # keep what is already recorded for a discovered video
             for k in ("rights", "rights_note", "credit"):
@@ -95,7 +95,7 @@ def make_clips(video_id, count=None) -> list[int]:
         db.log("engine", f"video {video_id}: analysing")
         info, words, sig = analyse(video, st)
         db.cost("analysis", time.time() - t, f"video {video_id}")
-        have = db.query("SELECT * FROM clips WHERE video_id=? AND source IS NULL", video_id)
+        have = db.query("SELECT * FROM clips WHERE video_id=? AND origin IS NULL", video_id)
         want = count or st["clips_per_video"]
         found = [c for c in highlights.find(words, sig, st, limit=want + len(have) + 3) if c["score"] >= st["min_score"]]
         # never offer again what was already cut, including clips that were rejected
@@ -117,11 +117,41 @@ def make_clips(video_id, count=None) -> list[int]:
             ids.append(cid)
             render_clip(cid)
         db.update("videos", video_id, status="processed")
+        if video["temp"]:
+            release(video_id)
         return ids
     except Exception as e:
         db.update("videos", video_id, status="error", error=str(e))
         db.log("engine", f"video {video_id}: {e}", "error")
         raise
+
+
+PAD = 2.0
+
+
+def release(video_id):
+    """Footage that was only fetched for clipping: each clip keeps its own few seconds, so it can still be edited, and the rest goes."""
+    video = db.get("videos", video_id)
+    src = Path(video["file"])
+    for c in db.query("SELECT id, plan FROM clips WHERE video_id=? AND source IS NULL AND plan IS NOT NULL", video_id):
+        a, b = max(0, c["plan"]["segments"][0][0] - PAD), c["plan"]["segments"][-1][1] + PAD
+        dst = config.dirs()["sources"] / f"part-{c['id']}.mp4"
+        try:
+            media.cut(src, dst, a, b - a)
+        except RuntimeError as e:
+            db.log("storage", f"clip {c['id']} keeps no footage of its own: {e}", "warn")
+            continue
+        db.update("clips", c["id"], plan=shift(db.get("clips", c["id"])["plan"], -a), source=str(dst))
+    db.update("videos", video_id, file=None)
+    src.unlink(missing_ok=True)
+    db.log("storage", f"the downloaded original of video {video_id} was deleted")
+
+
+def shift(plan, by):
+    """The same edit for footage that starts at another time. Zooms are in output time and stay."""
+    t = lambda x: round(x + by, 3)
+    return {**plan, "start": t(plan["start"]), "end": t(plan["end"]), "segments": [[t(s), t(e)] for s, e in plan["segments"]], "words": [{**w, "s": t(w["s"]), "e": t(w["e"])} for w in plan["words"]],
+            "shots": [{**x, "s": t(x["s"]), "e": t(x["e"]), "path": [[t(p[0]), *p[1:]] for p in x["path"]]} for x in plan["shots"]]}
 
 
 def add_finished(video_id, path, item, origin) -> int:

@@ -7,7 +7,9 @@ Read this first when continuing the work. Usage is in README.md.
 * Whole-video analysis decodes keyframes only. A full 1080p60 decode took over 3 minutes for a 16 minute source. Dense tracking runs on the chosen passage.
 * Frames are composed in Python (OpenCV) and piped to FFmpeg: a moving crop with sub-pixel motion is not practical with FFmpeg filters alone.
 * A face only counts if the MediaPipe face mesh fits it. The detector alone sees faces in round objects.
-* No yt-dlp: downloading from YouTube, Twitch or Kick is against their terms. Links to them go through a clipping service with the owner's own account (`importers/`).
+* yt-dlp was added at the owner's request, for videos whose owner allows the download (`importers/ytdlp.py`). It never gets around a refusal: no cookies, no sign-in, no imitated browser (so no `curl_cffi`), no proxy. Sites that need one of these stay with the clipping services.
+* yt-dlp runs as its own process without Clipper's environment secrets, and only with the extractors of the pasted site, so a link cannot reach other addresses.
+* Downloaded originals are temporary (`videos.temp`). `pipeline.release` gives each clip its own few seconds and moves its plan to the new time.
 * The import state is saved before and after every step that can cost credits (`importers/__init__.py`), because none of the services offers a key against double orders.
 * Services are asked for upright clips without subtitles, so Clipper's editing works on them. A service clip has its own footage file (`clips.source`).
 * Speaker numbers come from one voice embedding per sentence, not full diarization. They stop clips from ending on someone else's small talk.

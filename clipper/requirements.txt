@@ -8,6 +8,8 @@ Pillow>=11
 fastapi>=0.115
 uvicorn>=0.30
 python-multipart>=0.0.9
+yt-dlp[default]
+deno                     # yt-dlp needs it for YouTube
 # tests
 pytest
 httpx

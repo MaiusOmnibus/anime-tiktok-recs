@@ -1,0 +1,29 @@
+# Builds the image that runs online, starts it and uses it from outside, with a Creative Commons video from YouTube.
+name: Test the cloud image
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, claude/nice-gates-swrbso]
+    paths: [clipper/**, "!clipper/**.md", deploy/requirements.lock, deploy/check_cloud.py, Dockerfile, .github/workflows/test-cloud.yml]
+permissions:
+  contents: read
+concurrency: { group: test-cloud, cancel-in-progress: true }
+jobs:
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CLIPPER_PASSWORD: only-for-this-test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -q -t clipper .
+      - name: Use it
+        run: |
+          docker run -d --name clipper -p 127.0.0.1:8420:8420 -v clipper:/data -e CLIPPER_PASSWORD -e CLIPPER_DB=/live clipper
+          python3 deploy/check_cloud.py http://localhost:8420 || code=$?
+          docker logs clipper 2>&1 | grep "^\[" | tail -60
+          exit ${code:-0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: clips, path: "clip-*.mp4", if-no-files-found: ignore, retention-days: 3 }

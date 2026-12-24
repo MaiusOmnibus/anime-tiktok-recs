@@ -44,9 +44,20 @@ Paste a link, choose why you may reuse the video, press **Make clips**. Clipper 
 | --- | --- | --- |
 | Google Drive, Dropbox, direct file link | Clipper fetches the original file and does everything itself | free |
 | Clip of your own Twitch channel | Twitch's official download endpoint, after signing in with Twitch in Settings | free |
-| YouTube, Twitch videos, Vimeo, TikTok, X, Facebook, Loom, Rumble… | a clipping service that you have an account with | see below |
+| YouTube, Twitch, X, Loom, Rumble, LinkedIn, Internet Archive | yt-dlp fetches the original, when its owner allows that | free |
+| The same, and Vimeo, TikTok, Facebook, Instagram… | a clipping service that you have an account with | see below |
 
-Video sites do not allow downloading, so Clipper never does that. A service opens the link and returns finished moments, upright and
+### yt-dlp
+* You confirm for every link, or once for a tracked creator, that the owner allows the download. YouTube's terms forbid it without permission.
+* It takes the best picture up to 1080p and the best sound and joins them. The original is deleted after clipping. Each clip keeps its own few seconds, so it can still be edited, and *Find more* fetches the video again.
+* **It uses no cookies, no sign-in, no imitated browser and no proxy.** Private, members-only, age-checked, region-locked and copy-protected videos are refused. So are live streams, more than 4 hours and more than 8 GB. *Creative Commons* is checked against what YouTube says about the video.
+* YouTube sometimes asks servers to "confirm you're not a bot". That counts as a no: the reason is shown with the other ways, and the automation leaves the site alone for 6 hours.
+* A lost connection is tried 3 times. A download without any progress for 3 minutes is ended.
+* New releases of yt-dlp come from PyPI once a day, and right after an error that may need one. They are used after their checksum matched and they started once.
+* Creators, *Auto download*: videos published after you added the creator come in by themselves while the automation runs, one at a time and at most 5 a day.
+
+### Clipping services
+A service opens the link and returns finished moments, upright and
 without subtitles where it allows that. Clipper adds its own subtitles, hook, sound and checks, and the clips land on the same review page.
 
 | Service | API access (checked December 2026) |

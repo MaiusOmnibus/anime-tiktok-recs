@@ -2,12 +2,13 @@ import os, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest
-from clipper import config, db
+from clipper import config, db, importers
 
 
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "HOME", tmp_path / "home")
+    monkeypatch.setattr(importers.ytdlp, "update", lambda: None)      # tests never look for new releases
     db.init()
     return tmp_path / "home"
 

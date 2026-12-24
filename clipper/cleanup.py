@@ -38,6 +38,8 @@ def run(now=None) -> int:
         for v in db.query("""SELECT id FROM videos v WHERE (file IS NOT NULL OR EXISTS(SELECT 1 FROM clips k WHERE k.video_id=v.id AND k.source!='')) AND status='processed' AND created<?
                              AND NOT EXISTS(SELECT 1 FROM clips k WHERE k.video_id=v.id AND k.status IN('review','rendering','failed_qc','error'))""", now - st["source_keep_days"] * 86400):
             freed += drop_footage(v["id"])
+    for v in db.query("SELECT id FROM videos WHERE temp=1 AND file IS NOT NULL AND status='error' AND asked<?", now - 3 * 86400):
+        freed += drop_footage(v["id"])                # clipping failed and nobody tried again
     for t, col in (("jobs", "created"), ("logs", "at")):
         db.execute(f"DELETE FROM {t} WHERE {col}<?" + (" AND status NOT IN('queued','running')" if t == "jobs" else " AND message NOT LIKE '%approved by you'"), now - 90 * 86400)
     if freed > 1e6:

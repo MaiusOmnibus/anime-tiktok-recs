@@ -39,6 +39,7 @@ DEFAULTS = {
     "tiktok_mode": "inbox",           # inbox: you finish in the app | direct: needs TikTok's audit to be public
     "auto_platforms": ["youtube", "tiktok"],
     "auto_process": True,             # cut authorized footage as soon as it arrives
+    "auto_downloads_per_day": 5,      # new videos of creators who allow downloading
     "export_dir": "",                 # e.g. a folder synced by Google Drive
     "learned": {}, "use_learning": True,
     "monitor_interval_min": 30,

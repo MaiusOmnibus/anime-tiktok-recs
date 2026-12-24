@@ -270,9 +270,19 @@ def creators():
 
 @app.post("/api/creators")
 def add_creator(b: dict):
+    may = _may_download(b.get("download"), b["platform"], b.get("rights", "unverified"))
     cid = discovery.add_creator(b["platform"], b["handle"], b.get("rights", "unverified"), b.get("rights_note", ""))
+    db.update("creators", cid, download=may)
     queue("creator", cid)
     return {"id": cid}
+
+
+def _may_download(yes, platform, basis) -> int:
+    if yes and platform not in importers.ytdlp.SOURCES:
+        raise ValueError("videos of this platform cannot be downloaded automatically")
+    if yes and basis == "unverified":
+        raise ValueError("first choose why you may reuse this creator's videos")
+    return int(bool(yes))
 
 
 @app.patch("/api/creators/{cid}")
@@ -281,6 +291,8 @@ def edit_creator(cid: int, b: dict):
     v = {k: b[k] for k in ("active", "rights", "rights_note") if k in b}
     if "rights" in v:
         rights.validate(v["rights"], v.get("rights_note", c["rights_note"]), c["name"] or c["handle"])
+    if "download" in b:
+        v["download"] = _may_download(b["download"], c["platform"], v.get("rights", c["rights"]))
     if v:
         db.update("creators", cid, **v)
     return row("creators", cid)
@@ -378,6 +390,14 @@ def import_action(iid: int, action: str, b: dict | None = None):
     return {"ok": True}
 
 
+@app.get("/api/videos/{vid}/thumb")
+def thumb(vid: int):
+    f = importers.thumb(vid)
+    if not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
 @app.delete("/api/videos/{vid}/footage")
 def delete_footage(vid: int):
     row("videos", vid)
@@ -388,6 +408,8 @@ def delete_footage(vid: int):
 def make(vid: int, b: dict | None = None):
     v = row("videos", vid)
     rights.require(v)
+    if not v["file"] and v["temp"]:                   # the downloaded original was deleted after the first clips
+        return {"import": importers.again(vid, (b or {}).get("count"))}
     if not v["file"]:
         raise ValueError("attach the footage first")
     return {"job": queue("clip", vid, count=(b or {}).get("count"))}
@@ -515,7 +537,7 @@ def logs():
 def get_settings():
     con = {p: {"connected": oauth.connected(p)} for p in publish.PUBLISH}
     src = {p: bool(http.load(p)) for p in ("youtube", "twitch", "kick", "tiktok", "meta")}
-    return {"cloud": config.CLOUD, "password": auth.enabled(), "settings": db.settings(), "defaults": config.DEFAULTS, "platforms": con, "keys": src, "twitch_clips": oauth.connected("twitch"),
+    return {"cloud": config.CLOUD, "password": auth.enabled(), "settings": db.settings(), "defaults": config.DEFAULTS, "platforms": con, "keys": src, "twitch_clips": oauth.connected("twitch"), "ytdlp": importers.ytdlp.version(),
             "services": [{"id": n, "name": s.NAME, "connected": importers.connected(n), "free": s.FREE, "cost": s.COST, "site": s.SITE, "key_page": s.KEY_PAGE, "sources": [importers.links.NAMES[k] for k in s.SOURCES]} for n, s in importers.SERVICES.items()],
             "rights": rights.AUTHORIZED, "styles": list(styles.STYLES), "inbox": str(config.dirs()["inbox"])}
 
@@ -534,7 +556,7 @@ def put_settings(b: dict):
         raise ValueError("clip length must be between 10 and 180 seconds, with the minimum below the maximum")
     if not all(isinstance(h, int) and 0 <= h < 24 for h in m["post_hours"]) or m["privacy"] not in ("private", "unlisted", "public") or m["style"] not in ("auto", *styles.STYLES):
         raise ValueError("one of the values is not valid")
-    if m["automation"] not in ("running", "paused", "off") or min(m[k] for k in ("rejected_keep_days", "source_keep_days", "monthly_budget", "monthly_hosting_cost", "hourly_compute_cost")) < 0:
+    if m["automation"] not in ("running", "paused", "off") or min(m[k] for k in ("rejected_keep_days", "source_keep_days", "monthly_budget", "monthly_hosting_cost", "hourly_compute_cost", "auto_downloads_per_day")) < 0:
         raise ValueError("one of the values is not valid")
     try:
         ZoneInfo(m["timezone"])
@@ -702,10 +724,11 @@ def do_job(jid):
         db.JOB = None
 
 
-def work_once(run=run_isolated, heavy=None) -> bool:
-    """`heavy`: only video work (True), only quick jobs (False), or everything (None). Each has its own thread, so an upload never waits for a render."""
-    j = db.one("""SELECT * FROM jobs WHERE status='queued' AND (auto=0 OR ?) AND (? IS NULL OR (kind IN('clip','render','deliver'))=?)
-                  ORDER BY kind='clip', auto, id LIMIT 1""", automatic(), heavy, heavy)
+def work_once(run=run_isolated, heavy=None, links=None) -> bool:
+    """`heavy`: only video work (True), only quick jobs (False), or everything (None). `links`: only downloads (True) or all but downloads (False).
+    Each has its own thread, so an upload never waits for a render or a long download."""
+    j = db.one("""SELECT * FROM jobs WHERE status='queued' AND (auto=0 OR ?) AND (? IS NULL OR (kind IN('clip','render','deliver'))=?) AND (? IS NULL OR (kind='link')=?)
+                  ORDER BY kind='clip', auto, id LIMIT 1""", automatic(), heavy, heavy, links, links)
     if not j:
         return False
     if not db.execute("UPDATE jobs SET status='running', started=?, attempts=attempts+1, progress=0, stage=NULL WHERE id=? AND status='queued'", time.time(), j["id"]):
@@ -730,12 +753,14 @@ def tick(state, now=None):
     held = st["automation"] != "running"
     every("publish", 20, lambda: publish.publish_due(only_asked=held))
     every("cleanup", 3600, cleanup.run)
+    every("yt-dlp", 86400, importers.ytdlp.update)
     if not auto:
         return
     every("inbox", 60, discovery.scan_inbox)
     every("monitor", max(5, st["monitor_interval_min"]) * 60, lambda: queue("discover", auto=True))
     every("metrics", 6 * 3600, lambda: publish.fetch_metrics() and learn.update())
     if st["auto_process"]:
+        every("downloads", 60, importers.monitor)
         for v in db.query("SELECT id FROM videos WHERE status='ready' AND file IS NOT NULL AND rights!='unverified'"):
             queue("clip", v["id"], auto=True)
 
@@ -778,7 +803,7 @@ def start():
             if not busy:
                 STOP.wait(pause)
     state = {"metrics": time.time() - 6 * 3600 + 120}
-    THREADS[:] = [threading.Thread(target=loop, args=a, daemon=True) for a in ((lambda: work_once(heavy=True), 2), (lambda: work_once(heavy=False), 2), (lambda: tick(state), 5), (lambda: importers.step(queue), 2), (persist.save, 3))]
+    THREADS[:] = [threading.Thread(target=loop, args=a, daemon=True) for a in ((lambda: work_once(heavy=True), 2), (lambda: work_once(heavy=False, links=False), 2), (lambda: work_once(links=True), 2), (lambda: tick(state), 5), (lambda: importers.step(queue), 2), (persist.save, 3))]
     for t in THREADS:
         t.start()
 

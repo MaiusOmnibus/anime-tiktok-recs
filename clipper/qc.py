@@ -99,7 +99,7 @@ def check(path, plan, clip, video, st, others=()) -> dict:
     else:
         add("face framing", "pass", "no tracked face in this layout")
 
-    f, chosen = clip["features"], clip.get("source") is not None    # a moment that a service chose is yours to judge
+    f, chosen = clip["features"], clip.get("origin") is not None    # a moment that a service chose is yours to judge
     add("context", grade(f["standalone"] >= 0.6, f["standalone"] >= 0.45 or chosen), f"stand-alone score {f['standalone']:.2f}")
     add("score", grade(clip["score"] >= st["min_score"], chosen), f"{clip['score']} (minimum {st['min_score']})")
     twin = max(((similar(clip["transcript"], o["transcript"] or ""), o["id"]) for o in others), default=(0, None))

@@ -10,6 +10,8 @@ Free plan: $30 of computing every month. An idle Clipper uses an estimated $9 of
 3. Actions, "Deploy Clipper", open the latest run, "Re-run all jobs". Later changes to the code deploy by themselves.
 
 In Modal, also set a workspace budget of $30, so a mistake can never cost more than the free credit.
+The first start also brings yt-dlp and its JavaScript engine; yt-dlp then updates itself in `/data/tools`. `deploy/check_cloud.py` uses a running server like a phone would, and the workflow "Test the cloud image" runs it against the real image.
+
 Forgot the password? Change the `CLIPPER_PASSWORD` secret and run the workflow again. That signs out every device.
 
 ## Any other server

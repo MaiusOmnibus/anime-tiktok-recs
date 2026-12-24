@@ -62,6 +62,17 @@ def make_proxy(src, dst, info, start, dur):
          "-an", "-c:v", "libx264", "-preset", "ultrafast", *LIMIT, "-crf", "20", "-g", "20", dst])
 
 
+def cut(src, dst, start, dur):
+    """An exact, visually lossless copy of one passage."""
+    part = dst.with_suffix(".part.mp4")
+    try:
+        run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", src, "-t", f"{dur:.3f}", "-map", "0:v:0", "-map", "0:a:0", "-c:v", "libx264", "-preset", "veryfast", *LIMIT, "-crf", "16", "-pix_fmt", "yuv420p",
+             "-c:a", "aac", "-b:a", "256k", part])
+        part.replace(dst)
+    finally:
+        part.unlink(missing_ok=True)
+
+
 def _small(info):
     h = min(540, info["height"])
     return f"scale={round(info['width'] * h / info['height'] / 2) * 2}:{h}:flags=bilinear"
