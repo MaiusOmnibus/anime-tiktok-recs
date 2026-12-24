@@ -165,7 +165,7 @@ def test_stopping_a_running_job(home, monkeypatch):
         def poll(s): return -15 if s.done else None
         def wait(s, *a): s.done = True
     monkeypatch.setattr(server.subprocess, "Popen", P)
-    monkeypatch.setattr(server.os, "killpg", lambda *a: None)
+    monkeypatch.setattr(server, "_kill", lambda *a: None)
     v = db.insert("videos", platform="file", external_id="z", title="z", status="processing")
     j = server.queue("clip", v)
     server.CANCEL.add(j)

@@ -1,0 +1,44 @@
+# Installs Clipper on a clean Windows machine exactly as a person would, then makes a real clip.
+name: Test Clipper on Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, claude/nice-gates-swrbso]
+    paths: [clipper/**, tests_clipper/**, deploy/requirements.lock, deploy/windows/**, "Start Clipper.bat", .github/workflows/test-windows.yml]
+permissions:
+  contents: read
+concurrency: { group: test-windows, cancel-in-progress: true }
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      CLIPPER_PASSWORD: only-for-this-test
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: "Clipper test folder" }
+      - name: Install
+        shell: cmd
+        working-directory: Clipper test folder
+        run: call "Start Clipper.bat" -SetupOnly
+      - name: Unit tests
+        shell: pwsh
+        working-directory: Clipper test folder
+        run: |
+          $app = "$env:LOCALAPPDATA\Clipper"; $env:PATH = "$app\tools;$env:PATH"; $env:CLIPPER_PASSWORD = ""
+          & "$app\tools\uv.exe" pip install -q --python "$app\venv\Scripts\python.exe" pytest httpx
+          & "$app\venv\Scripts\python.exe" -m pytest -q tests_clipper
+      - name: Make a clip through the dashboard
+        shell: pwsh
+        working-directory: Clipper test folder
+        run: |
+          $app = "$env:LOCALAPPDATA\Clipper"; $env:PATH = "$app\tools;$env:PATH"
+          Start-Process cmd -ArgumentList '/c', '""Start Clipper.bat" > server.log 2>&1"' -WindowStyle Hidden
+          & "$app\venv\Scripts\python.exe" deploy\windows\check.py https://archive.org/download/iss072m261061434_NASA_Astronaut_Don_Pettit_Talks_with_KOIN-TV_Portland_Oregon_.mp4/iss072m261061434_NASA_Astronaut_Don_Pettit_Talks_with_KOIN-TV_Portland_Oregon_.ia.mp4
+          $code = $LASTEXITCODE
+          Get-Content server.log | Select-String "^\[|rror|phone" | Select-Object -Last 40
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: clip, path: "Clipper test folder/clip.mp4", if-no-files-found: ignore, retention-days: 3 }

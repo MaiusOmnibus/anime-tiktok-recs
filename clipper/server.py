@@ -579,6 +579,18 @@ CANCEL = set()
 NAMES = {"clip": "making clips", "render": "rendering", "discover": "checking sources", "creator": "checking a creator", "link": "downloading", "import": "importing"}
 
 
+def _kill(p, hard=False):
+    """Ends a job process together with the FFmpeg processes it started."""
+    try:
+        if os.name == "nt":
+            if p.poll() is None:
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+        else:
+            os.killpg(p.pid, signal.SIGKILL if hard else signal.SIGTERM)
+    except OSError:
+        pass
+
+
 def run_isolated(j):
     """Runs a job in its own process. Memory is given back afterwards, and a crash or a stop does not touch the dashboard."""
     p = subprocess.Popen([sys.executable, "-m", "clipper", "work", str(j["id"])], cwd=config.ROOT, start_new_session=True)
@@ -586,18 +598,15 @@ def run_isolated(j):
     while p.poll() is None:
         why = "Stopped by you" if j["id"] in CANCEL else "restart" if STOP.is_set() else "This took longer than 4 hours" if time.time() > end else None
         if why:
-            os.killpg(p.pid, signal.SIGTERM)
+            _kill(p)
             try:
                 p.wait(5)
             except subprocess.TimeoutExpired:
-                os.killpg(p.pid, signal.SIGKILL); p.wait()
+                _kill(p, True); p.wait()
             break
         time.sleep(0.5)
     CANCEL.discard(j["id"])
-    try:
-        os.killpg(p.pid, signal.SIGKILL)              # FFmpeg processes a crashed job may have left
-    except OSError:
-        pass
+    _kill(p, True)                                    # FFmpeg processes a crashed job may have left
     if why == "restart":
         return "restart"
     if db.get("jobs", j["id"])["status"] != "running":
@@ -719,10 +728,38 @@ def stop():
     persist.save(True)
 
 
-def serve(port, host="127.0.0.1"):
+def _home_address():
+    """This computer's address on the home network. Nothing is sent."""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))
+            return s.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+
+
+def _stay_awake():
+    """Windows: no automatic sleep while Clipper runs. The screen may still turn off, and nothing in the power settings changes."""
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+
+
+def serve(port, host="127.0.0.1", show=False):
     import uvicorn
     persist.restore()
     start()
+    if host == "home":                                # other devices are let in only when there is a password
+        host = "0.0.0.0" if auth.enabled() else "127.0.0.1"
+    _stay_awake()
+    print(f"\n  Clipper is running. Keep this window open.\n  On this computer:  http://localhost:{port}", flush=True)
+    if host == "0.0.0.0" and not config.CLOUD:
+        print(f"  On your phone:     http://{_home_address()}:{port}   (same Wi-Fi)", flush=True)
+    print(flush=True)
+    if show:
+        import webbrowser
+        threading.Timer(2, webbrowser.open, (f"http://localhost:{port}",)).start()
     try:
         uvicorn.run(app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=5)
     finally:

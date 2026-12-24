@@ -27,11 +27,15 @@ def init():
     if env and (not acc or not _match(env, acc["env"])):
         if len(env) < MIN:
             raise SystemExit(f"CLIPPER_PASSWORD needs at least {MIN} characters")
-        h = _hash(env)
-        http.save("account", {"password": h, "env": h})
-        db.execute("DELETE FROM sessions")
+        set_password(env)
     if os.environ.get("CLIPPER_CLOUD") and not http.load("account"):
         raise SystemExit("Set CLIPPER_PASSWORD before putting Clipper online")
+
+
+def set_password(pw):
+    h = _hash(pw)
+    http.save("account", {"password": h, "env": h})
+    db.execute("DELETE FROM sessions")
 
 
 def enabled() -> bool:
