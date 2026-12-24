@@ -13,7 +13,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
-from . import anilist, jikan
+from . import anilist, jikan, media as media_mod
 
 # Tie-breaker and fallback order (most specific first) for genres whose
 # prominence can't be told apart from AniList's tag ranks.
@@ -83,16 +83,31 @@ class AnimeInfo:
     verified_at: str
     verification: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    media: str = "anime"
+    alternative_titles: list[str] = field(default_factory=list)
+    synopsis: str = ""
+    official_links: list[dict] = field(default_factory=list)
 
     @property
     def genre_label(self) -> str:
         return " / ".join(self.prominent_genres)
+
+    def info_line(self, show_media: bool = False) -> str:
+        """The line under the title on a slide."""
+        noun = [media_mod.ALL[self.media].noun] if show_media else []
+        if self.media == "anime":
+            return " • ".join(noun + [self.episodes_label, self.genre_label])
+        genres = " / ".join(self.prominent_genres[:2])
+        return " • ".join(noun + [self.episodes_label, genres])
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
 def released_episodes(media: dict) -> int | None:
+    """Episodes out so far, or for a comic its chapter count (0 when still running and not known)."""
+    if media.get("type") == "MANGA":
+        return media.get("chapters") or 0
     if media["status"] == "FINISHED":
         return media.get("episodes")
     if media["status"] == "RELEASING":
@@ -132,7 +147,8 @@ def pick_genres(genres: list[str], tags: list[dict], preferred: list[str] | None
 
 def build_info(media: dict, preferred_genres: list[str] | None = None, cross_check: bool = True) -> AnimeInfo:
     eps = released_episodes(media)
-    if not eps:
+    comic = media.get("type") == "MANGA"
+    if not eps and not comic:
         raise ValueError(f"No verified episode count for AniList {media['id']}")
     title_en = media["title"].get("english")
     title_ro = media["title"]["romaji"]
@@ -146,9 +162,11 @@ def build_info(media: dict, preferred_genres: list[str] | None = None, cross_che
                     "released_episodes": eps, "status": media["status"]},
         "jikan": "skipped",
     }
-    mal_url = f"https://myanimelist.net/anime/{media['idMal']}" if media.get("idMal") else None
+    mal_url = f"https://myanimelist.net/{'manga' if comic else 'anime'}/{media['idMal']}" if media.get("idMal") else None
     if cross_check and media.get("idMal"):
-        mal = jikan.anime(media["idMal"])
+        mal = (jikan.manga if comic else jikan.anime)(media["idMal"])
+        if mal and comic:
+            mal["year"] = (((mal.get("published") or {}).get("prop") or {}).get("from") or {}).get("year")
         if mal is None:
             verification["jikan"] = "unreachable - cross-check skipped"
         else:
@@ -176,7 +194,8 @@ def build_info(media: dict, preferred_genres: list[str] | None = None, cross_che
         title_romaji=title_ro,
         display_title=display,
         episodes=eps,
-        episodes_label=f"{eps} Episode{'s' if eps != 1 else ''}" + ("+" if status == "RELEASING" else ""),
+        episodes_label=_comic_label(eps, status) if comic else
+        f"{eps} Episode{'s' if eps != 1 else ''}" + ("+" if status == "RELEASING" else ""),
         primary_genre=prominent[0],
         prominent_genres=prominent,
         genres=genres,
@@ -192,7 +211,18 @@ def build_info(media: dict, preferred_genres: list[str] | None = None, cross_che
         verified_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         verification=verification,
         warnings=warnings,
+        media=media_mod.of(media).key,
+        alternative_titles=[t for t in dict.fromkeys([title_ro, media["title"].get("native"), *(media.get("synonyms") or [])])
+                            if t and t != display],
+        synopsis=re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", media.get("description") or "")).strip(),
+        official_links=[{"site": x["site"], "url": x["url"]} for x in media.get("externalLinks") or []
+                        if x.get("type") in ("STREAMING", "INFO")],
     )
+
+
+def _comic_label(chapters: int, status: str) -> str:
+    word = {"FINISHED": "Completed", "HIATUS": "On hiatus"}.get(status, "Ongoing")
+    return f"{word} • {chapters} Chapters" if chapters else word
 
 
 def is_sequel(media: dict) -> bool:
@@ -200,7 +230,7 @@ def is_sequel(media: dict) -> bool:
     good standalone recommendation)."""
     for e in (media.get("relations") or {}).get("edges", []):
         # any anime prequel (TV, OVA, movie, special) means this continues a story
-        if e["relationType"] == "PREQUEL" and e["node"]["type"] == "ANIME":
+        if e["relationType"] == "PREQUEL" and e["node"]["type"] == media.get("type", "ANIME"):
             return True
     titles = " ".join(t for t in (media.get("title") or {}).values() if t)
     return bool(re.search(r"(season\s*\d|\d+(st|nd|rd|th)\s+season|\bpart\s*\d|\s(II|III|IV)\b|\s[2-9]$)", titles, re.I))
@@ -209,7 +239,8 @@ def is_sequel(media: dict) -> bool:
 def franchise_ids(media: dict) -> set[int]:
     ids = {media["id"]}
     for e in (media.get("relations") or {}).get("edges", []):
-        if e["relationType"] in ("PREQUEL", "SEQUEL", "PARENT", "SIDE_STORY", "SPIN_OFF", "ALTERNATIVE"):
+        if e["relationType"] in ("PREQUEL", "SEQUEL", "PARENT", "SIDE_STORY", "SPIN_OFF", "ALTERNATIVE",
+                                 "SOURCE", "ADAPTATION"):
             ids.add(e["node"]["id"])
     return ids
 
@@ -222,10 +253,13 @@ def slug(text: str) -> str:
 def output_filename(info: AnimeInfo) -> str:
     """e.g. Sonny_Boy_12_Episodes_SciFi.png"""
     genre = re.sub(r"[^A-Za-z0-9]", "", info.primary_genre)
+    if info.media != "anime":
+        return f"{slug(info.display_title)}_{info.media.title()}_{genre}.png"
     return f"{slug(info.display_title)}_{info.episodes}_Episodes_{genre}.png"
 
 
-def resolve(title_or_id: str | int) -> dict:
+def resolve(title_or_id: str | int, kind: str = "anime") -> dict:
     if isinstance(title_or_id, int) or str(title_or_id).isdigit():
         return anilist.get_media(int(title_or_id))
-    return anilist.search_title(str(title_or_id))
+    m = media_mod.ALL[kind]
+    return anilist.search_title(str(title_or_id), m.type, m.country if m.comic else None)

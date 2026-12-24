@@ -17,6 +17,8 @@ import json
 import os
 import sys
 
+from . import media as media_mod
+
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="anime_tiktok")
@@ -30,9 +32,13 @@ def main(argv=None):
 
     pl = sub.add_parser("plan", help="show the next category in the rotation, with a shortlist")
     pl.add_argument("--category")
+    pl.add_argument("--media", choices=media_mod.KINDS)
+    pl.add_argument("--settings", help="JSON file with the dashboard's settings")
     au = sub.add_parser("auto", help="choose category, title and anime automatically and build the images")
     au.add_argument("--research", help="JSON file with researched picks (see DAILY_RUN.md)")
     au.add_argument("--category", help="force one category")
+    au.add_argument("--media", choices=media_mod.KINDS, help="force a media type; mixed combines all four")
+    au.add_argument("--settings", help="JSON file with the dashboard's settings")
     au.add_argument("--backend", default=default_backend, choices=["api", "local", "manifest"])
 
     ti = sub.add_parser("titles", help="build images for specific anime titles or AniList ids")
@@ -42,6 +48,14 @@ def main(argv=None):
 
     sh = sub.add_parser("short", help="make a vertical YouTube Shorts video from a project's cards")
     sh.add_argument("project")
+    bu = sub.add_parser("bundle", help="pack a finished post for the dashboard")
+    bu.add_argument("project")
+    bu.add_argument("--ids", help="JSON file with the uploaded file ids")
+    rs = sub.add_parser("reshort", help="remake the Short of a post that was edited on the dashboard")
+    rs.add_argument("folder", help="folder with that post's 01.jpg to 05.jpg")
+    rs.add_argument("--title", required=True)
+    sub.add_parser("history-records", help="past posts as files for the dashboard")
+    sub.add_parser("catalog", help="the category list for the dashboard, as JSON")
     sub.add_parser("history", help="list previously used anime")
     mp = sub.add_parser("mark-posted", help="move a project from Ready to Post to Already Posted")
     mp.add_argument("project")
@@ -57,11 +71,13 @@ def main(argv=None):
         res = pipeline.run_topic(a.topic, a.backend, a.allow_repeats)
         print(json.dumps({k: v for k, v in res.items() if k != "caption"}, indent=2, ensure_ascii=False))
     elif a.cmd == "plan":
-        from . import autopilot
-        print(json.dumps(autopilot.plan(a.category), indent=2, ensure_ascii=False))
+        from . import autopilot, settings
+        settings.load(a.settings)
+        print(json.dumps(autopilot.plan(a.category, a.media), indent=2, ensure_ascii=False))
     elif a.cmd == "auto":
-        from . import autopilot
-        res = autopilot.run(a.research, a.category, a.backend)
+        from . import autopilot, settings
+        settings.load(a.settings)
+        res = autopilot.run(a.research, a.category, a.backend, a.media)
         print(json.dumps({k: v for k, v in res.items() if k != "caption"}, indent=2, ensure_ascii=False))
     elif a.cmd == "titles":
         topic = a.topic or (a.titles[0] if len(a.titles) == 1 else f"{len(a.titles)} anime recommendations")
@@ -70,6 +86,21 @@ def main(argv=None):
     elif a.cmd == "short":
         from . import video
         print(video.build(a.project))
+    elif a.cmd == "reshort":
+        from pathlib import Path
+        from . import video
+        cards = [c for c in sorted(Path(a.folder).glob("[0-9][0-9].jpg")) if c.stem not in ("00", "99")]
+        print(video.render(cards, a.title.upper(), Path(a.folder) / "short.mp4", a.title))
+    elif a.cmd == "history-records":
+        from . import bundle
+        print(json.dumps(bundle.write_history(), indent=1))
+    elif a.cmd == "catalog":
+        from . import categories
+        print(json.dumps({"list": categories.catalog()}, ensure_ascii=False))
+    elif a.cmd == "bundle":
+        from . import bundle
+        ids = json.loads(open(a.ids).read()) if a.ids else None
+        print(json.dumps(bundle.build(a.project, ids), indent=2))
     elif a.cmd == "history":
         for e in history.load():
             print(f"{e['date']}  {e['title']:<45} {e['project']}  {'posted ' + e['posted'] if e.get('posted') else ''}")

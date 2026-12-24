@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 from . import config
 
@@ -14,8 +14,12 @@ def load() -> list[dict]:
 
 
 def used_ids() -> set[int]:
+    """Everything already used. Spare slides only block their series for 30 days."""
     ids = set()
+    recent = (date.today() - timedelta(days=30)).isoformat()
     for e in load():
+        if e.get("spare") and e["date"] < recent:
+            continue
         ids.add(e["anilist_id"])
         ids.update(e.get("franchise_ids", []))
     return ids

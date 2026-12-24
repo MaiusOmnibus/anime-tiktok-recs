@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from . import anilist, info as info_mod, screenshots
+from . import anilist, comics, info as info_mod, screenshots
 
 NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
              "eight": 8, "nine": 9, "ten": 10}
@@ -137,7 +137,10 @@ def parse(topic: str, current_year: int) -> TopicQuery:
 
 
 def usable(media: dict) -> bool:
-    """A standalone show with a verified episode count and enough official stills."""
+    """A standalone show with a verified episode count and enough official stills.
+    For a comic: enough chapters and official cover art."""
+    if media.get("type") == "MANGA":
+        return comics.usable(media)
     return (not media.get("isAdult") and media.get("format") in ("TV", "ONA")
             and media["status"] in ("FINISHED", "RELEASING") and not info_mod.is_sequel(media)
             and (info_mod.released_episodes(media) or 0) >= 4 and screenshots.has_enough_thumbnails(media))

@@ -8,7 +8,7 @@ from . import http
 API = "https://graphql.anilist.co"
 
 MEDIA_FIELDS = """
-  id idMal siteUrl format status episodes duration seasonYear season isAdult countryOfOrigin
+  id idMal type siteUrl format status source chapters volumes episodes duration seasonYear season isAdult countryOfOrigin
   title { english romaji native } synonyms
   startDate { year month day } endDate { year month day }
   genres averageScore meanScore popularity favourites
@@ -16,7 +16,8 @@ MEDIA_FIELDS = """
   studios(isMain: true) { nodes { name } }
   nextAiringEpisode { episode airingAt }
   streamingEpisodes { title thumbnail url site }
-  coverImage { large } bannerImage
+  externalLinks { site url type language }
+  coverImage { large extraLarge } bannerImage
   description(asHtml: false)
   relations { edges { relationType(version: 2) node { id type format status title { romaji english } } } }
 """
@@ -38,13 +39,20 @@ def gql(query: str, variables: dict | None = None, cache: bool = True) -> dict:
 
 
 def get_media(media_id: int) -> dict:
-    q = f"query($id:Int){{ Media(id:$id, type:ANIME){{ {MEDIA_FIELDS} }} }}"
+    q = f"query($id:Int){{ Media(id:$id){{ {MEDIA_FIELDS} }} }}"
     return gql(q, {"id": media_id})["Media"]
 
 
-def search_title(title: str) -> dict:
-    q = f"query($s:String){{ Media(search:$s, type:ANIME, sort:SEARCH_MATCH){{ {MEDIA_FIELDS} }} }}"
+def search_title(title: str, kind: str = "ANIME", country: str | None = None) -> dict:
+    where = "type:" + kind + (f", countryOfOrigin:\"{country}\"" if country else "")
+    q = f"query($s:String){{ Media(search:$s, {where}, sort:SEARCH_MATCH){{ {MEDIA_FIELDS} }} }}"
     return gql(q, {"s": title})["Media"]
+
+
+def relations_of(ids: list[int]) -> list[dict]:
+    q = ("query($i:[Int]){ Page(perPage:50){ media(id_in:$i){ id relations { edges { relationType(version: 2) "
+         "node { id type } } } } } }")
+    return gql(q, {"i": sorted(ids)})["Page"]["media"]
 
 
 def genre_collection() -> list[str]:

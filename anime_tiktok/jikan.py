@@ -16,7 +16,7 @@ def _get(path: str) -> dict | None:
         return None
 
     def fetch():
-        r = http.request("GET", f"{API}{path}", retries=3, timeout=20)
+        r = http.request("GET", f"{API}{path}", retries=2, timeout=8)
         if r.status_code != 200:
             return {"_status": r.status_code}
         return r.json()
@@ -33,6 +33,11 @@ def _get(path: str) -> dict | None:
 
 def anime(mal_id: int) -> dict | None:
     d = _get(f"/anime/{mal_id}")
+    return d.get("data") if d else None
+
+
+def manga(mal_id: int) -> dict | None:
+    d = _get(f"/manga/{mal_id}")
     return d.get("data") if d else None
 
 

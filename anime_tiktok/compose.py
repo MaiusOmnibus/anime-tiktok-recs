@@ -63,19 +63,19 @@ def smart_crop_box(img: Image.Image, faces: list[list[int]]) -> tuple[int, int, 
     return 0, y0, cw, y0 + ch
 
 
+def fit_box(img: Image.Image, box, size: tuple[int, int] = (W, HALF)) -> Image.Image:
+    crop = img.crop(box)
+    small = crop.width < size[0]
+    crop = crop.resize(size, Image.LANCZOS)
+    return crop.filter(ImageFilter.UnsharpMask(radius=1.4, percent=55, threshold=2)) if small else crop
+
+
 def fit_half(path: str, faces: list[list[int]], content_box: list[int] | None = None) -> Image.Image:
     img = Image.open(path).convert("RGB")
     if content_box:
         img = img.crop(content_box)   # drop black pillar/letterbox bars
     box = smart_crop_box(img, faces)
-    crop = img.crop(box)
-    if crop.width < W:
-        # Upscale preserving line art: Lanczos + gentle unsharp mask.
-        crop = crop.resize((W, HALF), Image.LANCZOS)
-        crop = crop.filter(ImageFilter.UnsharpMask(radius=1.4, percent=55, threshold=2))
-    else:
-        crop = crop.resize((W, HALF), Image.LANCZOS)
-    return crop
+    return fit_box(img, box)   # upscaled with Lanczos + gentle unsharp mask when small
 
 
 # --------------------------------------------------------------------------- text
@@ -153,10 +153,36 @@ def _draw_text_block(canvas: Image.Image, lines: list[tuple[str, ImageFont.FreeT
 
 def render(top_path: str, top_faces, bottom_path: str, bottom_faces, title: str, info_line: str,
            out_path: Path, top_box=None, bottom_box=None) -> Path:
-    canvas = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-    canvas.paste(fit_half(top_path, top_faces, top_box), (0, 0))
-    canvas.paste(fit_half(bottom_path, bottom_faces, bottom_box), (0, HALF))
+    return render_halves(fit_half(top_path, top_faces, top_box), fit_half(bottom_path, bottom_faces, bottom_box),
+                         title, info_line, out_path)
 
+
+def render_halves(top: Image.Image, bottom: Image.Image, title: str, info_line: str, out_path: Path) -> Path:
+    canvas = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    canvas.paste(top, (0, 0))
+    canvas.paste(bottom, (0, HALF))
+    return _finish(canvas, title, info_line, out_path)
+
+
+def render_full(img: Image.Image, faces, title: str, info_line: str, out_path: Path) -> Path:
+    """One upright picture over the whole slide, for comics that only have a cover."""
+    w, h = img.size
+    if w / h > W / H:
+        cw = round(h * W / H)
+        cx = np.mean([x + fw / 2 for x, _, fw, _ in faces]) if faces else w / 2
+        x0 = int(np.clip(cx - cw / 2, 0, w - cw))
+        box = (x0, 0, x0 + cw, h)
+    else:
+        ch = round(w * H / W)
+        y0 = int((h - ch) * 0.3)
+        if faces:                                # keep the main face out of the title band
+            _, y, _, fh = max(faces, key=lambda f: f[2] * f[3])
+            y0 = int(np.clip(y + fh / 2 - ch * (0.26 if y + fh / 2 < h * 0.55 else 0.8), 0, h - ch))
+        box = (0, y0, w, y0 + ch)
+    return _finish(fit_box(img, box, (W, H)).convert("RGBA"), title, info_line, out_path)
+
+
+def _finish(canvas: Image.Image, title: str, info_line: str, out_path: Path) -> Path:
     title_lines, tf = _fit_title(title.upper(), max_w=W - 90)
     info_size = 58
     info_f = _font(config.INFO_FONT, info_size)
@@ -176,6 +202,54 @@ def render(top_path: str, top_faces, bottom_path: str, bottom_faces, title: str,
     out_path.parent.mkdir(parents=True, exist_ok=True)
     canvas.convert("RGB").save(out_path, "PNG", optimize=True)
     return out_path
+
+
+def _dark(img: Image.Image, keep: float) -> Image.Image:
+    return Image.blend(Image.new("RGB", img.size, (8, 8, 12)), img, keep)
+
+
+def opening_base(slides: list[Path]) -> Image.Image:
+    """The picture behind the opening title: a strip from each slide in the post."""
+    n = len(slides)
+    canvas = Image.new("RGB", (W, H))
+    for i, p in enumerate(slides):
+        y0, y1 = H * i // n, H * (i + 1) // n
+        img = Image.open(p).convert("RGB")
+        # the title sits on the middle of a slide, so take the strip from the clear part above or below it
+        best = max(range(40, 260, 10), key=lambda y: _detail(img.crop((0, y, W, y + y1 - y0))))
+        canvas.paste(img.crop((0, best, W, best + y1 - y0)), (0, y0))
+    dark = np.asarray(canvas, dtype=np.float32)
+    # darkest behind the title in the middle, clearer towards the top and bottom edges
+    dist = np.abs(np.linspace(-1, 1, H))[:, None, None]
+    return Image.fromarray((dark * (0.34 + 0.52 * dist ** 1.5)).astype(np.uint8))
+
+
+def _detail(img: Image.Image) -> float:
+    g = np.asarray(img.convert("L").resize((270, 72)), dtype=np.float32)
+    return float(np.abs(np.diff(g, axis=1)).mean() + np.abs(np.diff(g, axis=0)).mean())
+
+
+def _big_text(canvas: Image.Image, title: str, sub: str, out_path: Path) -> Path:
+    canvas = canvas.convert("RGBA")
+    lines, tf = _fit_title(title.upper(), max_w=W - 110, max_size=150)
+    sf = _font(config.INFO_FONT, 56)
+    gap = max(18, int(tf.size * 0.2))
+    cap = tf.getbbox("A")[3] - tf.getbbox("A")[1]
+    total = cap * len(lines) + gap * len(lines) + 56
+    _draw_text_block(canvas, [(t, tf) for t in lines] + [(sub.upper(), sf)], int((H - total) / 2),
+                     first_line_center=False, gap=gap)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    canvas.convert("RGB").save(out_path, "PNG", optimize=True)
+    return out_path
+
+
+def opening_slide(base: Image.Image, title: str, count: int, out_path: Path) -> Path:
+    return _big_text(base, title, f"Swipe for all {count}", out_path)
+
+
+def closing_slide(slide: Path, question: str, out_path: Path) -> Path:
+    img = Image.open(slide).convert("RGB").filter(ImageFilter.GaussianBlur(26))
+    return _big_text(_dark(img, 0.5), question, "Comment below • Save this post", out_path)
 
 
 def reference_template(out_path: Path) -> Path:

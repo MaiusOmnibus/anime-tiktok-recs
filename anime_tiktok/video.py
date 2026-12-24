@@ -7,6 +7,7 @@ soundtrack; otherwise music.py composes an original one. Needs ffmpeg.
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import tempfile
@@ -55,7 +56,7 @@ def find_music() -> Path | None:
 def youtube_text(caption: str) -> str:
     """The TikTok caption with TikTok-only hashtags dropped and #shorts added."""
     body, _, tags = caption.strip().rpartition("\n\n")
-    kept = [t for t in tags.split() if "tiktok" not in t and t not in ("#animetok", "#fyp")]
+    kept = [t for t in tags.split() if "tiktok" not in t and not t.endswith("tok") and t != "#fyp"]
     return body + "\n\n" + " ".join(["#shorts"] + kept)
 
 
@@ -63,11 +64,20 @@ def build(project: str, heading: str | None = None) -> Path:
     """Writes short.mp4 and youtube.txt (the description) into
     <Ready to Post>/<project>/ and returns the video path."""
     folder = drive.STAGING_ROOT / "Ready to Post" / project
-    cards = sorted(folder.glob("[0-9][0-9]_*.jpg"))
+    # the opening (00) and closing (99) slides are for swiping; the video has its own heading
+    cards = [c for c in sorted(folder.glob("[0-9][0-9]_*.jpg")) if c.name[:2] not in ("00", "99")]
     if not cards:
         raise RuntimeError(f"No finished cards in {folder}")
+    record = drive.STAGING_ROOT / "Anime Information" / project / "project.json"
+    if not heading and record.exists():
+        heading = json.loads(record.read_text()).get("topic")
     heading = (heading or re.sub(r" \(\d+\)$", "", project.split(" - ", 1)[-1])).upper()
-    out = folder / "short.mp4"
+    out = render(cards, heading, folder / "short.mp4", project)
+    (folder / "youtube.txt").write_text(youtube_text((folder / "caption.txt").read_text()))
+    return out
+
+
+def render(cards: list[Path], heading: str, out: Path, seed: str) -> Path:
     step = SECONDS_PER_CARD - SLIDE
     total = step * len(cards) + SLIDE
     music = find_music()
@@ -81,7 +91,7 @@ def build(project: str, heading: str | None = None) -> Path:
         if music:
             cmd += ["-stream_loop", "-1", "-i", str(music)]
         else:
-            cmd += ["-i", str(music_mod.write(Path(tmp) / "music.wav", total, project))]
+            cmd += ["-i", str(music_mod.write(Path(tmp) / "music.wav", total, seed))]
         parts, last = [], "0:v"
         for i in range(1, len(cards)):
             parts.append(f"[{last}][{i}:v]xfade=transition=slideleft:duration={SLIDE}:offset={step * i:.2f}[v{i}]")
@@ -94,5 +104,4 @@ def build(project: str, heading: str | None = None) -> Path:
                 "-r", str(FPS), "-c:v", "libx264", "-preset", "medium", "-crf", "18",
                 "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-movflags", "+faststart", str(out)]
         subprocess.run(cmd, check=True)
-    (folder / "youtube.txt").write_text(youtube_text((folder / "caption.txt").read_text()))
     return out

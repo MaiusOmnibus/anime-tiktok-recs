@@ -9,7 +9,7 @@ from datetime import date
 from pathlib import Path
 
 from . import caption as caption_mod
-from . import compose, config, drive, history, info as info_mod, screenshots, topic as topic_mod
+from . import comics, compose, config, drive, history, info as info_mod, screenshots, topic as topic_mod
 
 
 def log(msg: str) -> None:
@@ -22,7 +22,8 @@ def project_name(topic: str, day: date | None = None) -> str:
     return f"{day.isoformat()} - {clean}"
 
 
-def make_one(media: dict, project: str, rank: int | None = None, preferred_genres=None) -> dict | None:
+def make_one(media: dict, project: str, rank: int | None = None, preferred_genres=None,
+             show_media: bool = False) -> dict | None:
     """Builds one finished image. Returns a result dict or None if the anime
     doesn't have enough usable screenshots."""
     info = info_mod.build_info(media, preferred_genres)
@@ -31,6 +32,8 @@ def make_one(media: dict, project: str, rank: int | None = None, preferred_genre
         f"{info.genre_label}, {info.status_label}")
     S = drive.ensure_staging()
     orig_dir = S / "Original Screenshots" / project / title_slug
+    if info.media != "anime":
+        return _make_comic(media, info, project, rank, orig_dir, title_slug, show_media)
     cand_dir = orig_dir / "candidates"
     cands = screenshots.gather(media, cand_dir, info.episodes)
     if len(cands) < config.MIN_CANDIDATES:
@@ -68,7 +71,7 @@ def make_one(media: dict, project: str, rank: int | None = None, preferred_genre
     top, bottom = chosen[0], chosen[1]
     # (order already chosen so characters stay clear of the title band)
     compose.render(top.path, top.faces, bottom.path, bottom.faces, info.display_title,
-                   f"{info.episodes_label} • {info.genre_label}", out,
+                   info.info_line(show_media), out,
                    top.metrics.get("content_box"), bottom.metrics.get("content_box"))
     info_dir = S / "Anime Information" / project
     info_dir.mkdir(parents=True, exist_ok=True)
@@ -76,6 +79,24 @@ def make_one(media: dict, project: str, rank: int | None = None, preferred_genre
     (info_dir / f"{title_slug}.json").write_text(json.dumps(rec, indent=2, ensure_ascii=False))
     for w in info.warnings:
         log(f"    ! {w}")
+    return {"info": info, "image": out, "media": media}
+
+
+def _make_comic(media: dict, info, project: str, rank: int | None, orig_dir: Path, title_slug: str,
+                show_media: bool) -> dict | None:
+    S = drive.STAGING_ROOT
+    filename = ("" if rank is None else f"{rank:02d}_") + info_mod.output_filename(info)
+    out = S / "Finished Images" / project / filename
+    selected = comics.make_slide(media, info, out, orig_dir, info.info_line(show_media))
+    if not selected:
+        log("    ✗ no official art good enough - skipped")
+        return None
+    comics.write_sources(info, selected, orig_dir)
+    log(f"    art: {', '.join(s['source_type'] for s in selected)}")
+    info_dir = S / "Anime Information" / project
+    info_dir.mkdir(parents=True, exist_ok=True)
+    (info_dir / f"{title_slug}.json").write_text(json.dumps(
+        info.to_dict() | {"image": filename, "screenshots": selected}, indent=2, ensure_ascii=False))
     return {"info": info, "image": out, "media": media}
 
 
@@ -112,26 +133,46 @@ def run_titles(titles: list[str], topic: str, backend: str = "manifest") -> dict
     return finish(project, topic, "best", [], results, backend)
 
 
+def _brief(r: dict) -> dict:
+    i = r["info"]
+    return {"title": i.display_title, "alternative_titles": i.alternative_titles[:4], "media": i.media,
+            "anilist_id": i.anilist_id, "year": i.release_year, "facts": i.episodes_label, "genres": i.prominent_genres,
+            "synopsis": i.synopsis[:400], "url": i.anilist_url, "file": Path(r["image"]).name}
+
+
 def finish(project: str, topic: str, mode: str, terms: list[str], results: list[dict], backend: str,
-           hook: str | None = None, hashtags: list[str] | None = None, meta: dict | None = None) -> dict:
+           hook: str | None = None, hashtags: list[str] | None = None, meta: dict | None = None,
+           question: str = "", kind: str = "anime", spares: list[dict] = (), opening: bool = False,
+           closing: bool = False) -> dict:
     S = drive.STAGING_ROOT
     infos = [r["info"] for r in results]
-    cap = caption_mod.build(topic, mode, infos, terms, hook, hashtags)
+    cap = caption_mod.build(topic, mode, infos, terms, hook, hashtags, question, kind)
     info_dir = S / "Anime Information" / project
     (info_dir / "caption.txt").write_text(cap["caption"])
     ready = S / "Ready to Post" / project
     ready.mkdir(parents=True, exist_ok=True)
     from PIL import Image
-    for r in results:
+    extra = []
+    if opening:
+        base = compose.opening_base([r["image"] for r in results])
+        base.save(info_dir / "opening_base.jpg", quality=92)      # lets the dashboard redraw an edited title
+        extra.append(compose.opening_slide(base, topic, len(results), results[0]["image"].parent / "00_Opening.png"))
+    if closing:
+        extra.append(compose.closing_slide(results[-1]["image"], question or "Which one is your favourite?",
+                                           results[0]["image"].parent / "99_Closing.png"))
+    for r in [*results, *({"image": e} for e in extra)]:
         # TikTok photo posts accept JPEG/WebP only (PNG is rejected)
         Image.open(r["image"]).convert("RGB").save(ready / (r["image"].stem + ".jpg"), "JPEG",
                                                    quality=95, subsampling=0, optimize=True)
     (ready / "caption.txt").write_text(cap["caption"])
+    (ready / "instagram.txt").write_text(cap["instagram"])
     tmpl = S / "Reference Templates" / "layout_template.png"
     if not tmpl.exists():
         compose.reference_template(tmpl)
     summary = {
         "project": project, "topic": topic, "mode": mode,
+        "media": kind, "category": (meta or {}).get("category"), "question": question,
+        "spares": [_brief(s) for s in spares], "series": [_brief(r) for r in results],
         "anime": [{"title": i.display_title, "anilist_id": i.anilist_id, "episodes": i.episodes,
                    "genre": i.primary_genre, "genres": i.prominent_genres, "year": i.release_year, "status": i.status_label}
                   for i in infos],
@@ -140,8 +181,9 @@ def finish(project: str, topic: str, mode: str, terms: list[str], results: list[
     }
     (info_dir / "project.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False))
     history.add([{"anilist_id": i.anilist_id, "title": i.display_title, "project": project,
-                  "topic": topic, "franchise_ids": sorted(info_mod.franchise_ids(r["media"])), **(meta or {})}
-                 for i, r in zip(infos, results)])
+                  "topic": topic, "franchise_ids": sorted(info_mod.franchise_ids(r["media"])), **(meta or {}),
+                  **({"media": r["info"].media} if meta else {}), **({"spare": True} if r in spares else {})}
+                 for r in [*results, *spares] for i in [r["info"]]])
 
     if backend == "api":
         summary["drive_link"] = drive.upload_api(project)
