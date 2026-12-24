@@ -107,7 +107,7 @@ class AnimeInfo:
 def released_episodes(media: dict) -> int | None:
     """Episodes out so far, or for a comic its chapter count (0 when still running and not known)."""
     if media.get("type") == "MANGA":
-        return media.get("chapters") or 0
+        return media.get("chapters") or media.get("chapters_now") or 0
     if media["status"] == "FINISHED":
         return media.get("episodes")
     if media["status"] == "RELEASING":
@@ -116,6 +116,10 @@ def released_episodes(media: dict) -> int | None:
             return max(nxt["episode"] - 1, 0)
         return media.get("episodes")
     return None
+
+
+def status_running(media: dict) -> bool:
+    return media["status"] != "FINISHED"
 
 
 def genre_rank(genre: str, tags: list[dict]) -> int:
@@ -162,6 +166,9 @@ def build_info(media: dict, preferred_genres: list[str] | None = None, cross_che
                     "released_episodes": eps, "status": media["status"]},
         "jikan": "skipped",
     }
+    if comic and status_running(media):
+        verification["chapters_so_far"] = {"count": eps, "from": media.get("chapters_source") or
+                                           "the newest chapter that several up-to-date AniList readers agree on"}
     mal_url = f"https://myanimelist.net/{'manga' if comic else 'anime'}/{media['idMal']}" if media.get("idMal") else None
     if cross_check and media.get("idMal"):
         mal = (jikan.manga if comic else jikan.anime)(media["idMal"])
@@ -222,7 +229,8 @@ def build_info(media: dict, preferred_genres: list[str] | None = None, cross_che
 
 def _comic_label(chapters: int, status: str) -> str:
     word = {"FINISHED": "Completed", "HIATUS": "On hiatus"}.get(status, "Ongoing")
-    return f"{word} • {chapters} Chapters" if chapters else word
+    more = "" if status == "FINISHED" else "+"      # new ones may be out by the time the post is seen
+    return f"{word} • {chapters}{more} Chapters" if chapters else word
 
 
 def is_sequel(media: dict) -> bool:

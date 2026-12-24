@@ -7,12 +7,13 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from . import compose, config, drive, http, info as info_mod, media as media_mod, screenshots
+from . import anilist, compose, config, drive, http, info as info_mod, media as media_mod, screenshots
 
 PERMISSION = ("Official cover or banner art of this series, as published on its AniList page. Copyright belongs to "
               "the author and publisher; no reuse licence is granted. Used to recommend the series (fair use "
@@ -38,6 +39,30 @@ def usable(m: dict) -> bool:
             and ((m.get("chapters") or 0) >= MIN_CHAPTERS or (m["status"] != "FINISHED" and not m.get("chapters")))
             and script_matches(m) and bool(m["title"].get("english"))      # otherwise viewers can't find it
             and bool(cover) and "default" not in cover and bool((m.get("startDate") or {}).get("year")))
+
+
+def latest_chapter(progress: list[int], agree: int = 3, ahead: int = 3) -> int | None:
+    """The newest chapter that several up-to-date readers agree on. Numbers above it that only a stray reader or
+    two logged are typos or jokes; if many are ahead, the readers who agree are simply not caught up."""
+    counts = Counter(p for p in progress if p > 0)
+    above = 0
+    for chapter in sorted(counts, reverse=True):
+        if counts[chapter] >= agree:
+            return chapter
+        above += counts[chapter]
+        if above > ahead:
+            return None
+    return None
+
+
+def current_chapters(m: dict) -> int | None:
+    """Chapters out so far for a comic that is still running. AniList leaves its own count empty until a series ends."""
+    if m["status"] == "FINISHED" or m.get("chapters"):
+        return m.get("chapters")
+    if "chapters_now" not in m:
+        found = [latest_chapter(p) for p in anilist.reader_progress(m["id"]).values()]
+        m["chapters_now"] = max((n for n in found if n), default=None)
+    return m["chapters_now"]
 
 
 def _load(url: str | None, dest: Path, kind: str) -> screenshots.Candidate | None:

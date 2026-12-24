@@ -18,7 +18,7 @@ from datetime import date
 from itertools import zip_longest
 from pathlib import Path
 
-from . import anilist, categories, config, drive, history, info as info_mod, media as media_mod, pipeline, settings
+from . import anilist, categories, comics, config, drive, history, info as info_mod, media as media_mod, pipeline, settings
 from . import topic as topic_mod
 from .categories import Category, release_year
 
@@ -294,6 +294,11 @@ def check_pick(pick: dict, cat: Category, exclude: set[int], kind: str = "anime"
         return None, why
     if not topic_mod.usable(media):
         return None, "a sequel, too short, or not enough official screenshots"
+    if want != "anime" and media["status"] != "FINISHED":
+        said, known = pick.get("chapters"), comics.current_chapters(media)
+        if isinstance(said, int) and re.match(r"https?://", pick.get("chapters_source") or "") \
+                and (not known or known <= said <= known * 1.1 + 5):
+            media["chapters_now"], media["chapters_source"] = said, pick["chapters_source"]
     return media, ""
 
 

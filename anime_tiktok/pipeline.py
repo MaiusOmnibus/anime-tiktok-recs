@@ -26,6 +26,9 @@ def make_one(media: dict, project: str, rank: int | None = None, preferred_genre
              show_media: bool = False) -> dict | None:
     """Builds one finished image. Returns a result dict or None if the anime
     doesn't have enough usable screenshots."""
+    if media.get("type") == "MANGA" and (comics.current_chapters(media) or 0) < comics.MIN_CHAPTERS:
+        log(f"  • {media['title'].get('english') or media['title']['romaji']}\n    ✗ no reliable chapter count - skipped")
+        return None
     info = info_mod.build_info(media, preferred_genres)
     title_slug = info_mod.slug(info.display_title)
     log(f"  • {info.display_title} ({info.release_year}) - {info.episodes_label}, "

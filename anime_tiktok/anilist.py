@@ -55,6 +55,15 @@ def relations_of(ids: list[int]) -> list[dict]:
     return gql(q, {"i": sorted(ids)})["Page"]["media"]
 
 
+def reader_progress(media_id: int) -> dict[str, list[int]]:
+    """How far the readers who updated a comic most recently have got."""
+    q = """query($i:Int){
+      reading: Page(perPage:50){ mediaList(mediaId:$i, type:MANGA, status:CURRENT, sort:UPDATED_TIME_DESC){ progress } }
+      waiting: Page(perPage:50){ mediaList(mediaId:$i, type:MANGA, status_in:[PAUSED, COMPLETED], sort:UPDATED_TIME_DESC){ progress } }
+    }"""
+    return {k: [x.get("progress") or 0 for x in v["mediaList"]] for k, v in gql(q, {"i": media_id}).items()}
+
+
 def genre_collection() -> list[str]:
     return gql("{ GenreCollection }")["GenreCollection"]
 
