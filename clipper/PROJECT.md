@@ -39,7 +39,10 @@ NASA video iss072m261061434 (astronaut Don Pettit, public domain, 1080p60, 16 mi
 - faster-whisper small on English: 40 s of speech in 8 s. Needs a punctuated prompt, otherwise it can return no punctuation. If Hugging Face's xet host is blocked, set HF_HUB_DISABLE_XET=1.
 - Container with 4 cores and 8 GB, driven by an emulated phone: sign-in, 90 MB upload with lost connections and a closed page, playback, edit, download, approve, schedule, post, pause and resume. The server was killed in the middle of a job; a new one with only the volume finished it.
 
+The yt-dlp import ran in the real cloud image on 24 December 2026 (workflow "Test the cloud image"): a public-domain US Navy film from the Internet Archive went from pasted link to finished clip, its original was deleted, and the clip was edited and rendered again afterwards.
+
 ## Not tested against the real service yet
+yt-dlp with YouTube: title, channel, length, licence and 1080p formats were read from the real site, but no complete YouTube video has been downloaded yet. YouTube asked the GitHub server, and this project's build machine in 2 of 4 tries, to prove that they are not bots. Expect the same on other cloud servers.
 Vizard, Klap, Reap and OpusClip: only the refusal of a wrong key was seen on their real servers. Everything after that follows their documentation and was tested with a stand-in. OpusClip documents neither the answer to a new project nor a project status, so that part is the least certain.
 YouTube, Twitch, Kick, TikTok, Instagram and Facebook calls are written from their documentation and tested with stand-ins only. They need keys. Hardware encoders and non-English speech are also untested.
 
