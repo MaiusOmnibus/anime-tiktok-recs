@@ -38,7 +38,7 @@ jobs:
           Start-Process cmd -ArgumentList '/c', '""Start Clipper.bat" > server.log 2>&1"' -WindowStyle Hidden
           & "$app\venv\Scripts\python.exe" deploy\windows\check.py https://archive.org/download/iss072m261061434_NASA_Astronaut_Don_Pettit_Talks_with_KOIN-TV_Portland_Oregon_.mp4/iss072m261061434_NASA_Astronaut_Don_Pettit_Talks_with_KOIN-TV_Portland_Oregon_.ia.mp4
           $code = $LASTEXITCODE
-          Get-Content server.log | Select-String "^\[|rror|phone" | Select-Object -Last 40
+          Get-Content server.log | Select-String -NotMatch "INFO|XNNPACK" | Select-Object -Last 60
           exit $code
       - uses: actions/upload-artifact@v4
         if: always()

@@ -1,5 +1,7 @@
 @echo off
 title Clipper
+rem A newer PowerShell leaves a setting that hides the commands of Windows PowerShell.
+set "PSModulePath="
 if not exist "%~dp0deploy\windows\clipper.ps1" (
   echo Please extract the whole ZIP file first: right-click it and choose "Extract All".
   pause

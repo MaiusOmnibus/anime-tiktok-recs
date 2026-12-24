@@ -289,5 +289,6 @@ def assert_private(path):
     if os.name != "nt":
         assert os.stat(path).st_mode & 0o077 == 0
         return
-    acl = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Acl -LiteralPath '{path}').Sddl"], capture_output=True, text=True, check=True).stdout
+    acl = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Acl -LiteralPath '{path}').Sddl"], capture_output=True, text=True, check=True,
+                         env={k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}).stdout
     assert "D:" in acl and not [w for w in (";WD)", ";BU)", ";AU)") if w in acl], acl      # Everyone, Users, Authenticated Users
