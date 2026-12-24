@@ -72,6 +72,11 @@ category, a suggested title, and a shortlist that already passes the category's 
   `theme:<short-name>` (lowercase letters, digits, hyphens). It then needs reasons and sources too. Never do this for a
   request that names a category.
 
+- For a manga, manhwa or manhua that is still running, the slide shows how many chapters are out so far. The code gets that
+  from AniList's up-to-date readers. If a search shows a newer number from the official publisher or a news site, add
+  `"chapters": 214, "chapters_source": "https://..."` to the pick. Never guess it. Running comics without a reliable count
+  are left out.
+
 Save it as `output/research.json`. Copy `media`, `category` and `variant` from the plan:
 ```json
 {"media": "manhwa", "category": "artwork", "variant": {}, "title": "Manhwa With Insanely Good Artwork",
@@ -90,7 +95,8 @@ python -m anime_tiktok short "<project>"
 - If research isn't possible, leave out `--research`. Only categories that AniList data can prove are used then.
 - The output ends with the `project` name used below.
 - **Look at every finished PNG** in `output/Anime TikTok Content/Finished Images/<project>/`: the opening slide (`00`), the
-  5 series, the closing slide (`99`). Each needs clear art, a readable title, no face hidden by text, and nothing
+  5 series, the closing slide (`99`). Each needs clear art, a readable title, a chapter
+  count if it is a comic, no face hidden by text, and nothing
   unsuitable for a general audience. If one is broken, delete that project's history entries and its folders in
   `output/`, take the series out of the research file, and rerun c once.
 - Check that none of the new series were in the history before.

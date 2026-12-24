@@ -37,7 +37,8 @@ python -m anime_tiktok auto --media mixed                     # several types in
 * AniList files all comics as "manga" and tells them apart by country: Japan, South Korea, China.
 * Media types follow the dashboard's mix (25% each by default) and never repeat back to back; every 8th post is mixed.
 * A comic needs an official English title, 10 or more chapters (or still running), and usable cover art. AniList has no
-  chapter count for most running series, so those say "Ongoing" instead of a number.
+  chapter count for running series, so the number shown ("Ongoing • 386+ Chapters") is the newest chapter that at least
+  3 up-to-date AniList readers agree on. Running series without such agreement are skipped.
 * A manga and its anime count as the same series, so one never follows the other into a later post.
 * Each post has an opening slide, 5 series, a closing question, and 2 spare slides for swapping on the dashboard.
 * Settings from the dashboard come in with `--settings FILE`; `settings.py` holds the defaults.
