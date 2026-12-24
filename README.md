@@ -15,6 +15,33 @@ python -m anime_tiktok history
 python -m anime_tiktok mark-posted "2026-12-19 - 5 underrated isekai anime"
 ```
 
+## Four media types, one pipeline
+
+Anime, manga, manhwa and manhua share the same selection, checks, slides, captions, history and Drive layout.
+```bash
+python -m anime_tiktok auto                                   # rotation picks everything
+python -m anime_tiktok auto --media manhwa --category regression
+python -m anime_tiktok auto --media mixed                     # several types in one post
+```
+
+| Module | Does |
+|---|---|
+| `media.py` | The four types, how popular "popular" is for each, and title wording |
+| `categories.py` | Categories, the rules a series must pass, questions for the closing slide |
+| `autopilot.py` | Rotation, research checks, choosing series, titles |
+| `screenshots.py` / `comics.py` | Art for anime (episode stills) / comics (official cover and banner) |
+| `compose.py` | Every slide: series cards, opening, closing |
+| `bundle.py` | Packs a post for the dashboard |
+| `dashboard/index.html` | The dashboard page (a private Claude artifact) |
+
+* AniList files all comics as "manga" and tells them apart by country: Japan, South Korea, China.
+* Media types follow the dashboard's mix (25% each by default) and never repeat back to back; every 8th post is mixed.
+* A comic needs an official English title, 10 or more chapters (or still running), and usable cover art. AniList has no
+  chapter count for most running series, so those say "Ongoing" instead of a number.
+* A manga and its anime count as the same series, so one never follows the other into a later post.
+* Each post has an opening slide, 5 series, a closing question, and 2 spare slides for swapping on the dashboard.
+* Settings from the dashboard come in with `--settings FILE`; `settings.py` holds the defaults.
+
 ## Automatic category rotation
 
 ```bash
@@ -22,7 +49,7 @@ python -m anime_tiktok plan      # what comes next, with a shortlist
 python -m anime_tiktok auto      # build it, no input needed
 ```
 
-* 24 regular categories (`anime_tiktok/categories.py`) take turns. The one used is picked at random from the
+* The regular categories (`anime_tiktok/categories.py`) take turns. The one used is picked at random from the
   5 unused for longest, and two similar categories never follow each other.
 * Every 5th post is special: a theme ("5 Anime Where the Villain Is Right") or a new category found
   from tags that are unusually common among trending anime.
