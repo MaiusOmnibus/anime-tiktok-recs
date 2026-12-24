@@ -45,6 +45,7 @@ th,td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}tr
 progress{width:100%;height:8px;appearance:none;border:0;border-radius:4px;overflow:hidden;background:var(--line);margin:8px 0 4px;display:block}progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress-value{background:var(--series);transition:width .6s}progress::-moz-progress-bar{background:var(--series)}
 .auto{display:flex;gap:14px;align-items:center;justify-content:space-between}.auto h2{margin:0 0 4px}.auto p{margin:0}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--dim);margin-right:9px}.dot.running{background:var(--good)}.dot.paused{background:var(--warn)}
+.form.two{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}.gap{margin-top:12px}.paste{display:flex;gap:8px}.paste input{flex:1}.ways ul{margin:6px 0 0;padding-left:18px;display:grid;gap:8px}.ways a{font-weight:600}
 .more a{display:flex;justify-content:space-between;padding:14px 2px;text-decoration:none;border-top:1px solid var(--line)}.more a:first-child{border:0}
 .login{max-width:360px;margin:14vh auto 0;display:grid;gap:14px;padding:26px}.login img{border-radius:15px}code{overflow-wrap:anywhere}
 @media(max-width:760px){

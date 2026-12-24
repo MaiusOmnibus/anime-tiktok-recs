@@ -42,7 +42,7 @@ Style: Cap,{s['font']},{size},{_col(s['base'])},{_col(s['base'])},&H00000000,&H7
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"""]
     clean = lambda w: w.replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")
-    for ch in caption_chunks(plan):
+    for ch in () if plan.get("burned") else caption_chunks(plan):      # burned: the footage already has subtitles
         toks = [clean(c["w"]) for c in ch]
         if s["upper"]:
             toks = [t.upper().rstrip(".,;:") for t in toks]

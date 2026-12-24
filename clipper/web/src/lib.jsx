@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-export const PLATFORM = { youtube: 'YouTube Shorts', tiktok: 'TikTok', instagram: 'Instagram Reels', facebook: 'Facebook Reels', export: 'Ready-to-post folder', twitch: 'Twitch', kick: 'Kick', file: 'Your file' }
+export const PLATFORM = { youtube: 'YouTube Shorts', tiktok: 'TikTok', instagram: 'Instagram Reels', facebook: 'Facebook Reels', export: 'Ready-to-post folder', twitch: 'Twitch', kick: 'Kick', file: 'Your file',
+  twitch_clip: 'Twitch clip', vimeo: 'Vimeo', x: 'X', linkedin: 'LinkedIn', loom: 'Loom', rumble: 'Rumble', streamyard: 'StreamYard' }
 export const STATUS = { review: 'Ready for review', approved: 'Approved', rejected: 'Rejected', rendering: 'Rendering', draft: 'Draft', published: 'Published', failed_qc: 'Failed checks', error: 'Error',
   needs_footage: 'Needs footage', ready: 'Ready to clip', processing: 'Processing', processed: 'Clipped', live: 'Live now', discovered: 'Found', scheduled: 'Scheduled', publishing: 'Publishing', failed: 'Failed', unknown: 'Check platform', cancelled: 'Stopped' }
 export const date = t => t ? new Date(typeof t === 'number' ? t * 1000 : t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : ''

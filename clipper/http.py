@@ -1,17 +1,20 @@
 """Small HTTP client with JSON errors, plus credential files."""
 from __future__ import annotations
-import json, os, urllib.error, urllib.parse, urllib.request
+import json, os, socket, urllib.error, urllib.parse, urllib.request
 from . import config
 
 
 class ApiError(Exception):
-    def __init__(self, status, message):
+    def __init__(self, status, message, headers=None):
         super().__init__(f"HTTP {status}: {message}")
-        self.status = status
+        self.status, self.body, self.headers = status, message, headers or {}
 
 
 class Unreachable(Exception):
-    """The request never got an answer."""
+    """The request never got an answer. sent: it may have arrived all the same."""
+    def __init__(self, message="", sent=True):
+        super().__init__(message)
+        self.sent = sent
 
 
 class NotConnected(Exception):
@@ -31,9 +34,10 @@ def request(method, url, params=None, headers=None, data=None, form=None, body=N
         with urllib.request.urlopen(urllib.request.Request(url, data, headers, method=method), timeout=timeout) as r:
             raw, h = r.read(), r.headers
     except urllib.error.HTTPError as e:
-        raise ApiError(e.code, e.read()[:600].decode("utf-8", "replace")) from None
+        raise ApiError(e.code, e.read()[:600].decode("utf-8", "replace"), e.headers) from None
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-        raise Unreachable(f"{urllib.parse.urlsplit(url).netloc}: {getattr(e, 'reason', e)}") from None
+        raise Unreachable(f"{urllib.parse.urlsplit(url).netloc}: {getattr(e, 'reason', e)}",
+                          not isinstance(getattr(e, "reason", e), (socket.gaierror, ConnectionRefusedError))) from None
     try:
         return json.loads(raw), h
     except ValueError:

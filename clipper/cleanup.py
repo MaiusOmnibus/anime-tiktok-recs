@@ -35,7 +35,7 @@ def run(now=None) -> int:
             freed += _drop(Path(c["file"])) + _drop(Path(c["thumb"] or c["file"]))
             db.update("clips", c["id"], file=None, thumb=None)
     if st["source_keep_days"]:
-        for v in db.query("""SELECT id FROM videos v WHERE file IS NOT NULL AND status='processed' AND created<?
+        for v in db.query("""SELECT id FROM videos v WHERE (file IS NOT NULL OR EXISTS(SELECT 1 FROM clips k WHERE k.video_id=v.id AND k.source!='')) AND status='processed' AND created<?
                              AND NOT EXISTS(SELECT 1 FROM clips k WHERE k.video_id=v.id AND k.status IN('review','rendering','failed_qc','error'))""", now - st["source_keep_days"] * 86400):
             freed += drop_footage(v["id"])
     for t, col in (("jobs", "created"), ("logs", "at")):
@@ -48,12 +48,18 @@ def run(now=None) -> int:
 def drop_footage(vid) -> int:
     """Removes the original footage of a video. The record stays, so the same video is still recognised."""
     v = db.get("videos", vid)
-    if not v["file"]:
+    own = db.query("SELECT id,source FROM clips WHERE video_id=? AND source!=''", vid)
+    if not v["file"] and not own:
         return 0
-    if db.one("SELECT id FROM jobs WHERE status IN('queued','running') AND (kind='clip' AND ref=? OR kind='render' AND ref IN(SELECT id FROM clips WHERE video_id=?))", vid, vid):
+    if db.one("SELECT id FROM jobs WHERE status IN('queued','running') AND (kind='clip' AND ref=? OR kind='deliver' AND ref IN(SELECT id FROM imports WHERE video_id=?) OR kind='render' AND ref IN(SELECT id FROM clips WHERE video_id=?))", vid, vid, vid):
         raise ValueError("this video is being worked on")
-    n = _drop(Path(v["file"]))
-    db.update("videos", vid, file=None, status="needs_footage")
+    n = 0
+    for c in own:
+        n += _drop(Path(c["source"]))
+        db.update("clips", c["id"], source="")
+    if v["file"]:
+        n += _drop(Path(v["file"]))
+        db.update("videos", vid, file=None, status="needs_footage")
     db.log("storage", f"footage of video {vid} deleted ({n / 1e6:.0f} MB)")
     return n
 

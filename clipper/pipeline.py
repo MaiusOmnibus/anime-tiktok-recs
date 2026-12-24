@@ -95,7 +95,7 @@ def make_clips(video_id, count=None) -> list[int]:
         db.log("engine", f"video {video_id}: analysing")
         info, words, sig = analyse(video, st)
         db.cost("analysis", time.time() - t, f"video {video_id}")
-        have = db.query("SELECT * FROM clips WHERE video_id=?", video_id)
+        have = db.query("SELECT * FROM clips WHERE video_id=? AND source IS NULL", video_id)
         want = count or st["clips_per_video"]
         found = [c for c in highlights.find(words, sig, st, limit=want + len(have) + 3) if c["score"] >= st["min_score"]]
         # never offer again what was already cut, including clips that were rejected
@@ -124,18 +124,57 @@ def make_clips(video_id, count=None) -> list[int]:
         raise
 
 
+def add_finished(video_id, path, item, origin) -> int:
+    """A moment that was already cut out elsewhere. It gets the same subtitles, hook, sound, checks and review as every other clip."""
+    video, st, t = db.get("videos", video_id), learn.apply(db.settings()), time.time()
+    rights.require(video)
+    path, info = Path(path), media.probe(path)
+    if not info["audio"]:
+        raise ValueError("this clip has no sound")
+    d = work(video) / path.stem
+    d.mkdir(exist_ok=True)
+    media.extract_audio(path, d / "a16.wav")
+    x, _ = media.read_wav(d / "a16.wav")
+    levels, events = edit.levels(x), analyze.audio_events(x)
+    words, broken = edit.drop_broken(transcribe.transcribe(x, st), levels)
+    if len(words) < 5:
+        raise ValueError("nobody speaks in this clip")
+    media.make_proxy(path, d / "passage.mp4", info, 0, info["duration"])
+    tall = info["width"] / info["height"] < 0.7       # already framed for phones: keep the whole picture, a watermark included
+    cuts = analyze.scene_cuts(d / "passage.mp4")
+    sig = {"events": events, "cuts": cuts, "faces": analyze.overview(path, info)[0], "energy": analyze.energy(x), "levels": levels, "pauses": edit.pauses(words, levels, st, events, broken), "engagement": []}
+    c = highlights.whole(words, sig, st)
+    hook = copywriter.hook(c)
+    plan = edit.build(c, words, sig, [] if tall else analyze.face_tracks(d / "passage.mp4", 0, info["duration"], cuts), info, st, hook)
+    plan.update({"zoom_scale": 0.0} if tall else {}, burned=bool(item.get("burned")))
+    meta = copywriter.write(c, video, hook)
+    if item.get("title"):
+        meta["title"] = item["title"][:95]
+    if item.get("description"):
+        meta["description"] = "\n".join([item["description"].strip()[:1500], *meta["description"].split("\n")[1:]])
+    if item.get("tags"):
+        meta["hashtags"] = item["tags"]
+    cid = db.insert("clips", video_id=video_id, score=c["score"], features=c["features"], transcript=c["text"], plan=plan, status="rendering", source=str(path), origin=origin, **meta)
+    db.cost("analysis", time.time() - t, f"clip {cid}")
+    render_clip(cid)
+    return cid
+
+
 def render_clip(clip_id):
     """Renders, checks, and re-renders once if a problem can be corrected automatically."""
     clip, st, t = db.get("clips", clip_id), db.settings(), time.time()
     video = db.get("videos", clip["video_id"])
     try:
         rights.require(video)
-        plan, info = clip["plan"], media.probe(video["file"])
+        src = video["file"] if clip["source"] is None else clip["source"]
+        if not src or not Path(src).exists():
+            raise ValueError("the footage of this clip was deleted, so it cannot be made again")
+        plan, info = clip["plan"], media.probe(src)
         dst = config.dirs()["clips"] / f"clip_{clip_id:04d}.mp4"
         others = db.query("SELECT id,transcript FROM clips WHERE id<? AND status!='rejected'", clip_id)
         db.update("clips", clip_id, status="rendering", error=None)
         for attempt in (1, 2):
-            dur = render.render(plan, video["file"], info, dst, work(video) / f"clip{clip_id}", lambda x: db.progress(f"Rendering clip {clip_id}", 0.85 * x))
+            dur = render.render(plan, src, info, dst, work(video) / f"clip{clip_id}", lambda x: db.progress(f"Rendering clip {clip_id}", 0.85 * x))
             db.progress(f"Checking clip {clip_id}", 0.87)
             q = qc.check(dst, plan, clip, video, st, others)
             if q["status"] == "pass" or not q["fix"] or attempt == 2:

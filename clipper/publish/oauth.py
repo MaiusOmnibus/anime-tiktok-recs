@@ -10,6 +10,8 @@ CONF = {
                     extra={"access_type": "offline", "prompt": "consent"}),
     "tiktok": dict(auth="https://www.tiktok.com/v2/auth/authorize/", token="https://open.tiktokapis.com/v2/oauth/token/", id="client_key",
                    scope="user.info.basic,video.upload,video.publish,video.list", extra={}),
+    # only for downloading clips of your own channel
+    "twitch": dict(auth="https://id.twitch.tv/oauth2/authorize", token="https://id.twitch.tv/oauth2/token", id="client_id", scope="channel:manage:clips editor:manage:clips", extra={}),
     "meta": dict(auth="https://www.facebook.com/v23.0/dialog/oauth", token=GRAPH + "oauth/access_token", id="client_id",
                  scope="pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish,instagram_manage_insights,read_insights", extra={}),
 }
@@ -30,7 +32,7 @@ def start(platform, redirect):
     # TikTok's desktop flow wants the challenge in hex; everyone else follows the standard
     challenge = digest.hex() if platform == "tiktok" else base64.urlsafe_b64encode(digest).decode().rstrip("=")
     q = {c["id"]: app["client_id"], "redirect_uri": redirect, "response_type": "code", "scope": c["scope"], "state": state, **c["extra"]}
-    if platform != "meta":
+    if platform not in ("meta", "twitch"):
         q |= {"code_challenge": challenge, "code_challenge_method": "S256"}
     return c["auth"] + "?" + urllib.parse.urlencode(q)
 
@@ -41,7 +43,7 @@ def finish(state, code):
         raise ValueError("this sign-in has expired; start again")
     c, app = CONF[platform], http.load(platform)
     form = {c["id"]: app["client_id"], "client_secret": app["client_secret"], "code": code, "redirect_uri": redirect, "grant_type": "authorization_code"}
-    if platform != "meta":
+    if platform not in ("meta", "twitch"):
         form["code_verifier"] = verifier
     t, _ = http.request("POST", c["token"], form=form)
     if "access_token" not in t:

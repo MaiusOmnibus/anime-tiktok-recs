@@ -158,16 +158,26 @@ def score_window(words, sents, following, sig, idf, st) -> dict:
             "features": {k: round(v, 3) for k, v in f.items()}, "score": round(100 * total, 1), "sentences": [s["text"] for s in sents]}
 
 
+def _weights(sents):
+    """How unusual each word is within this video."""
+    docs = [{norm(w) for w in s["text"].split()} for s in sents]
+    df = Counter(t for d in docs for t in d)
+    return Counter({t: math.log((1 + len(docs)) / n) / math.log(1 + len(docs)) for t, n in df.items()})
+
+
+def whole(words, sig, st) -> dict:
+    """One moment that is already cut out: everything that is said in the file."""
+    sents = sentences(words)
+    return score_window(words, sents, None, sig, _weights(sents), st)
+
+
 def find(words, sig, st, limit=None) -> list[dict]:
     if not words:
         return []
     sents = sentences(words)
     for s, k in zip(sents, sig.get("speakers") or [0] * len(sents)):
         s["spk"] = k
-    docs = [{norm(w) for w in s["text"].split()} for s in sents]
-    df = Counter(t for d in docs for t in d)
-    idf = {t: math.log((1 + len(docs)) / n) / math.log(1 + len(docs)) for t, n in df.items()}
-    idf = Counter(idf)
+    idf = _weights(sents)
     cands = []
     for i in range(len(sents)):
         first = clean_start(sents[i], words)

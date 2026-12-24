@@ -99,9 +99,9 @@ def check(path, plan, clip, video, st, others=()) -> dict:
     else:
         add("face framing", "pass", "no tracked face in this layout")
 
-    f = clip["features"]
-    add("context", grade(f["standalone"] >= 0.6, f["standalone"] >= 0.45), f"stand-alone score {f['standalone']:.2f}")
-    add("score", grade(clip["score"] >= st["min_score"]), f"{clip['score']} (minimum {st['min_score']})")
+    f, chosen = clip["features"], clip.get("source") is not None    # a moment that a service chose is yours to judge
+    add("context", grade(f["standalone"] >= 0.6, f["standalone"] >= 0.45 or chosen), f"stand-alone score {f['standalone']:.2f}")
+    add("score", grade(clip["score"] >= st["min_score"], chosen), f"{clip['score']} (minimum {st['min_score']})")
     twin = max(((similar(clip["transcript"], o["transcript"] or ""), o["id"]) for o in others), default=(0, None))
     add("duplicate", grade(twin[0] < 0.5), "unique" if twin[0] < 0.5 else f"{twin[0]:.0%} the same as clip {twin[1]}")
     status = "fail" if any(r["status"] == "fail" for r in res) else "warn" if any(r["status"] == "warn" for r in res) else "pass"

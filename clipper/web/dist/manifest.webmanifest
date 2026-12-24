@@ -33,8 +33,17 @@
    "url": "/#clips"
   },
   {
-   "name": "Add a video",
-   "url": "/#videos"
+   "name": "Paste a video link",
+   "url": "/#home"
   }
- ]
+ ],
+ "share_target": {
+  "action": "/",
+  "method": "GET",
+  "params": {
+   "title": "title",
+   "text": "text",
+   "url": "url"
+  }
+ }
 }

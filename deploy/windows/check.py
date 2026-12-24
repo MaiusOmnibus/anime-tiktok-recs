@@ -62,5 +62,13 @@ assert call(f"clips/{c['id']}/video", headers={"Range": "bytes=0-9"})[0] == 206
 call(f"clips/{c['id']}/approve", "POST")
 pid = call(f"clips/{c['id']}/schedule", "POST", {"platforms": ["export"], "due": time.time()})["posts"][0]
 until("post", lambda: posted(pid), 60)
+# a pasted link: Clipper fetches the file itself and starts clipping
+look = call("links", "POST", {"url": sys.argv[1]})
+assert look["way"] == "original", look
+i = call("imports", "POST", {"url": sys.argv[1], "rights": "public_domain", "note": "NASA media guidelines", "credit": "NASA"})["id"]
+until("link import", lambda: next(x for x in call("imports") if x["id"] == i)["status"] == "done", 400)
+job = until("clipping after the import", lambda: next((j for j in call("jobs") if j["kind"] == "clip" and j["status"] in ("queued", "running")), None), 30)
+call(f"jobs/{job['id']}/stop", "POST")
+print("link imported")
 open("clip.mp4", "wb").write(call(f"clips/{c['id']}/video")[1])
 print("ALL PASSED")

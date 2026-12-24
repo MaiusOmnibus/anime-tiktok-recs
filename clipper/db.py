@@ -31,11 +31,16 @@ CREATE TABLE IF NOT EXISTS costs(id INTEGER PRIMARY KEY, at REAL, kind TEXT, sec
 CREATE TABLE IF NOT EXISTS jobs(
   id INTEGER PRIMARY KEY, kind TEXT, ref INTEGER, args TEXT DEFAULT '{}', status TEXT DEFAULT 'queued',
   error TEXT, created REAL, started REAL, finished REAL);
+CREATE TABLE IF NOT EXISTS imports(
+  id INTEGER PRIMARY KEY, service TEXT NOT NULL, kind TEXT, url TEXT, title TEXT, video_id INTEGER, external_id TEXT,
+  opt TEXT DEFAULT '{}', memo TEXT DEFAULT '{}', found TEXT, status TEXT DEFAULT 'queued', note TEXT, error TEXT,
+  next REAL DEFAULT 0, created REAL, sent REAL, finished REAL);
 CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY, created REAL, seen REAL, agent TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 """
-ADDED = {"jobs": {"auto": "INTEGER DEFAULT 0", "attempts": "INTEGER DEFAULT 0", "progress": "REAL DEFAULT 0", "stage": "TEXT"}, "posts": {"now": "INTEGER DEFAULT 0"}}
-JSON_COLS = {"features", "plan", "qc", "engagement", "args", "hashtags"}
+ADDED = {"jobs": {"auto": "INTEGER DEFAULT 0", "attempts": "INTEGER DEFAULT 0", "progress": "REAL DEFAULT 0", "stage": "TEXT"}, "posts": {"now": "INTEGER DEFAULT 0"},
+         "clips": {"source": "TEXT", "origin": "TEXT"}}        # source: the clip has its own footage file, made by a service
+JSON_COLS = {"features", "plan", "qc", "engagement", "args", "hashtags", "opt", "memo", "found", "origin"}
 
 
 @contextmanager

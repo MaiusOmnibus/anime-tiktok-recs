@@ -33,9 +33,37 @@ Double-click `Start Clipper.bat`. Details, and how to reach it from a phone: `de
 
 * **Home:** start, pause and resume automation, progress of every job, stop and retry.
 * **Uploads** go in pieces. After a lost connection or a locked phone, choose the same file again and it carries on.
-* **Links:** direct files, Google Drive and Dropbox share links are downloaded. YouTube, Twitch and Kick links are listed, and you attach the original file.
+* **Links:** paste any video link on the Home page, or on Android share it from the YouTube app to the installed Clipper app. See *Video links* below.
 * While automation is paused, only what you start yourself runs. Posts missed during a pause get new times.
 * Temporary files are deleted after every job. Deleting rejected clips and old footage can be set under Settings.
+
+## Video links
+Paste a link, choose why you may reuse the video, press **Make clips**. Clipper says beforehand which way it will use:
+
+| Link | Way | Cost |
+| --- | --- | --- |
+| Google Drive, Dropbox, direct file link | Clipper fetches the original file and does everything itself | free |
+| Clip of your own Twitch channel | Twitch's official download endpoint, after signing in with Twitch in Settings | free |
+| YouTube, Twitch videos, Vimeo, TikTok, X, Facebook, Loom, Rumble… | a clipping service that you have an account with | see below |
+
+Video sites do not allow downloading, so Clipper never does that. A service opens the link and returns finished moments, upright and
+without subtitles where it allows that. Clipper adds its own subtitles, hook, sound and checks, and the clips land on the same review page.
+
+| Service | API access (checked December 2026) |
+| --- | --- |
+| [Vizard](https://vizard.ai/api/docs/clipping.md) | every plan, the free one included: 60 credits a month, 1 credit per minute, watermark, 720p |
+| [Klap](https://docs.klap.app) | pay per use: $0.44 per video and $0.80 per finished clip. A card is needed for a key |
+| [Reap](https://docs.reap.video) | paid plans only, from $9.99 a month when paid yearly |
+| [OpusClip](https://help.opus.pro/api-reference/overview) | Pro (Beta), Max and Business plans. 1 credit per minute, at least 10 per video |
+
+* Connect a service under Settings, Clipping services. The key is checked with a request that costs nothing.
+* A service is only used when you press the button. Klap also needs a tick for the exact highest price, and its cost counts towards the monthly limit.
+* A link is never sent twice on its own. When the answer got lost, Clipper says so and leaves the decision to you.
+* When something fails, the reason is shown together with the other ways: another service, upload, Drive or Dropbox, or the site's own download page for your videos.
+* A watermark of a free plan stays in the picture. Clipper does not crop or cover it on purpose.
+* OpusClip burns subtitles into its clips unless your brand template turns them off. Clipper then leaves its own out.
+
+A new service is one file in `importers/` with `submit` and `poll`; `importers/service.py` describes the interface.
 
 ## How a clip is made
 

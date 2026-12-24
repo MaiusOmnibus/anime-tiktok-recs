@@ -182,6 +182,24 @@ def _open(url):
         raise ValueError(f"the link could not be opened: {e.reason}") from None
 
 
+def download(url, path, label="Downloading"):
+    """Saves a video file. Returns the file name the server gave it."""
+    with _open(url) as r:
+        if not r.headers.get_content_type().startswith(("video/", "application/octet-stream", "application/binary", "binary/octet-stream")):
+            raise ValueError("this link is a web page and not a video file")
+        size = int(r.headers.get("Content-Length") or 0)
+        with open(path, "wb") as o:
+            while b := r.read(1 << 20):
+                o.write(b)
+                if o.tell() > MAX_FILE:
+                    raise ValueError("this file is larger than 20 GB")
+                db.progress(label, 0.95 * o.tell() / size if size else 0.5)
+        name = re.search(r'filename="([^"]+)"', r.headers.get("Content-Disposition") or "")
+    if size and path.stat().st_size != size:
+        raise ValueError("the download was cut off")
+    return name[1] if name else urllib.parse.unquote(urllib.parse.urlsplit(url).path)
+
+
 def import_url(url, title, basis, note, credit):
     """Imports a direct link to a video file, such as archive.org or Wikimedia Commons."""
     rights.validate(basis, note, credit)
@@ -192,19 +210,7 @@ def import_url(url, title, basis, note, credit):
     url = direct(url)
     tmp = config.dirs()["sources"] / f"download-{time.time_ns()}{Path(url.split('?')[0]).suffix or '.mp4'}"
     try:
-        with _open(url) as r:
-            if not r.headers.get_content_type().startswith(("video/", "application/octet-stream", "application/binary")):
-                raise ValueError("this link is a web page and not a video file")
-            size = int(r.headers.get("Content-Length") or 0)
-            with open(tmp, "wb") as o:
-                while b := r.read(1 << 20):
-                    o.write(b)
-                    if o.tell() > MAX_FILE:
-                        raise ValueError("this file is larger than 20 GB")
-                    db.progress("Downloading", 0.95 * o.tell() / size if size else 0.5)
-            name = re.search(r'filename="([^"]+)"', r.headers.get("Content-Disposition") or "")
-        if size and tmp.stat().st_size != size:
-            raise ValueError("the download was cut off")
-        return pipeline.import_file(tmp, title or Path(name[1] if name else url.split("?")[0]).stem, basis, note, credit, url=url, move=True)
+        name = download(url, tmp)
+        return pipeline.import_file(tmp, title or Path(name).stem, basis, note, credit, url=url, move=True)
     finally:
         tmp.unlink(missing_ok=True)

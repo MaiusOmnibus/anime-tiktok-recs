@@ -6,7 +6,7 @@ import functools, json, os, re, secrets, shutil, signal, subprocess, sys, thread
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
-from . import auth, cleanup, config, db, discovery, http, learn, media, persist, pipeline, publish, rights, styles
+from . import auth, cleanup, config, db, discovery, http, importers, learn, media, persist, pipeline, publish, rights, styles
 from .publish import oauth
 
 app = FastAPI(title="Clipper", docs_url=None, redoc_url=None, openapi_url=None)
@@ -149,8 +149,9 @@ def automation(state: str):
 
 @app.get("/api/jobs")
 def jobs():
-    return db.query("""SELECT j.*, COALESCE(v.title, k.title, c.name, c.handle) about FROM jobs j LEFT JOIN videos v ON j.kind='clip' AND v.id=j.ref
+    return db.query("""SELECT j.*, COALESCE(v.title, k.title, c.name, c.handle, i.title, i.url) about FROM jobs j LEFT JOIN videos v ON j.kind='clip' AND v.id=j.ref
                        LEFT JOIN clips k ON j.kind='render' AND k.id=j.ref LEFT JOIN creators c ON j.kind='creator' AND c.id=j.ref
+                       LEFT JOIN imports i ON j.kind IN('link','deliver') AND i.id=j.ref
                        ORDER BY j.status='running' DESC, j.status='queued' DESC, COALESCE(j.finished, j.id) DESC LIMIT 40""")
 
 
@@ -160,13 +161,17 @@ def job_action(jid: int, action: str):
     if action == "stop" and j["status"] in ("queued", "running"):
         if not db.execute("UPDATE jobs SET status='cancelled', finished=? WHERE id=? AND status='queued'", time.time(), jid):
             CANCEL.add(jid)
-        elif j["kind"] == "render":
-            db.update("clips", j["ref"], status="error", error="Stopped by you")
+        else:
+            _broken(j, "Stopped by you")
     elif action == "retry" and j["status"] in ("failed", "cancelled"):
         if j["kind"] == "render":
             if row("clips", j["ref"])["status"] not in ("error", "failed_qc"):
                 raise ValueError("this clip has been handled since")
             db.update("clips", j["ref"], status="rendering")
+        if j["kind"] in ("link", "deliver") and j["ref"]:
+            importers.retry(j["ref"], {})             # the import starts its own job
+            db.execute("DELETE FROM jobs WHERE id=?", jid)
+            return {"ok": True}
         if j["kind"] == "import" and not Path(j["args"]["file"]).exists():
             raise ValueError("the uploaded file is gone; upload it again")
         queue(j["kind"], j["ref"], **j["args"])
@@ -291,7 +296,7 @@ def remove_creator(cid: int):
 
 @app.get("/api/videos")
 def videos():
-    return db.query("SELECT v.*, c.name creator, (SELECT COUNT(*) FROM clips k WHERE k.video_id=v.id) clips FROM videos v LEFT JOIN creators c ON c.id=v.creator_id ORDER BY v.file IS NULL, v.trending DESC, v.id DESC LIMIT 300")
+    return db.query("SELECT v.*, c.name creator, (SELECT COUNT(*) FROM clips k WHERE k.video_id=v.id) clips, (SELECT COUNT(*) FROM clips k WHERE k.video_id=v.id AND k.source!='') sources FROM videos v LEFT JOIN creators c ON c.id=v.creator_id ORDER BY v.file IS NULL, v.trending DESC, v.id DESC LIMIT 300")
 
 
 @app.patch("/api/videos/{vid}")
@@ -332,6 +337,47 @@ def link(b: dict):
     return {"job": queue("link", None, **{k: b.get(k, "") for k in ("url", "title", "rights", "note", "credit")})}
 
 
+# ---- pasted links: see importers/
+
+@app.post("/api/links")
+def look_at_link(b: dict):
+    """Says what would happen with a link. Nothing is sent to a service."""
+    return importers.inspect(b.get("url"), int(b.get("count") or 0) or None)
+
+
+@app.get("/api/imports")
+def imports():
+    return importers.listing()
+
+
+def _afford(name, b):
+    if hasattr(importers.SERVICES.get(name), "PRICE") and over_budget():
+        raise ValueError("This month's cost limit is reached. Raise it in Settings, or use a free way")
+
+
+@app.post("/api/imports")
+def add_import(b: dict):
+    _afford(b.get("service"), b)
+    return {"id": importers.start(b)}
+
+
+@app.post("/api/imports/{iid}/{action}")
+def import_action(iid: int, action: str, b: dict | None = None):
+    i = row("imports", iid)
+    if action == "stop":
+        importers.stop(iid)
+        for j in db.query("SELECT id FROM jobs WHERE kind IN('link','deliver') AND ref=? AND status IN('queued','running')", iid):
+            job_action(j["id"], "stop")
+    elif action == "retry":
+        _afford((b or {}).get("service") or i["service"], b)
+        importers.retry(iid, b or {})
+    elif action == "remove" and i["status"] in ("failed", "done"):
+        db.execute("DELETE FROM imports WHERE id=?", iid)
+    else:
+        raise ValueError("this import cannot be changed any more")
+    return {"ok": True}
+
+
 @app.delete("/api/videos/{vid}/footage")
 def delete_footage(vid: int):
     row("videos", vid)
@@ -352,7 +398,7 @@ def clips():
     out = db.query("SELECT k.*, v.title video, v.rights FROM clips k JOIN videos v ON v.id=k.video_id ORDER BY k.id DESC LIMIT 300")
     for c in out:
         p = c.pop("plan") or {}
-        c.update(hook=p.get("hook"), style=p.get("style"), captions=" ".join(w["w"] for w in p.get("words", [])))
+        c.update(hook=p.get("hook"), style=p.get("style"), burned=p.get("burned"), captions=" ".join(w["w"] for w in p.get("words", [])))
     return out
 
 
@@ -469,7 +515,9 @@ def logs():
 def get_settings():
     con = {p: {"connected": oauth.connected(p)} for p in publish.PUBLISH}
     src = {p: bool(http.load(p)) for p in ("youtube", "twitch", "kick", "tiktok", "meta")}
-    return {"cloud": config.CLOUD, "password": auth.enabled(), "settings": db.settings(), "defaults": config.DEFAULTS, "platforms": con, "keys": src, "rights": rights.AUTHORIZED, "styles": list(styles.STYLES), "inbox": str(config.dirs()["inbox"])}
+    return {"cloud": config.CLOUD, "password": auth.enabled(), "settings": db.settings(), "defaults": config.DEFAULTS, "platforms": con, "keys": src, "twitch_clips": oauth.connected("twitch"),
+            "services": [{"id": n, "name": s.NAME, "connected": importers.connected(n), "free": s.FREE, "cost": s.COST, "site": s.SITE, "key_page": s.KEY_PAGE, "sources": [importers.links.NAMES[k] for k in s.SOURCES]} for n, s in importers.SERVICES.items()],
+            "rights": rights.AUTHORIZED, "styles": list(styles.STYLES), "inbox": str(config.dirs()["inbox"])}
 
 
 @app.put("/api/settings")
@@ -500,6 +548,8 @@ def put_settings(b: dict):
 
 @app.put("/api/keys/{name}")
 def put_keys(name: str, b: dict):
+    if name in importers.SERVICES:
+        return {"ok": True, "said": importers.save_key(name, b)}
     if name not in ("youtube", "twitch", "kick", "tiktok", "meta"):
         raise ValueError("unknown platform")
     http.save(name, {**http.load(name), **{k: str(v).strip() for k, v in b.items() if k in ("client_id", "client_secret", "api_key") and str(v).strip()}})
@@ -508,6 +558,9 @@ def put_keys(name: str, b: dict):
 
 @app.delete("/api/keys/{name}")
 def drop_keys(name: str):
+    if name in importers.SERVICES:
+        (config.dirs()["credentials"] / f"{name}.json").unlink(missing_ok=True)
+        return {"ok": True}
     for n in (oauth.account(name), oauth.account(name) + "_token"):
         if n.replace("_token", "") in ("youtube", "twitch", "kick", "tiktok", "meta"):
             (config.dirs()["credentials"] / f"{n}.json").unlink(missing_ok=True)
@@ -564,19 +617,26 @@ def run_job(j):
         c = db.get("creators", ref)
         if c:
             discovery.check_creator(c)
+    elif k == "link" and ref:
+        importers.original(ref, queue)
+    elif k == "deliver":
+        importers.deliver(ref)
+        publish.auto_queue()
     elif k == "link":
         discovery.import_url(a["url"], a["title"], a["rights"], a["note"], a["credit"])
     elif k == "import":
         db.progress("Checking the file")
         f = Path(a["file"])
         try:
-            pipeline.import_file(f, a["title"], a["rights"], a["note"], a["credit"], video_id=a["video_id"], move=True)
+            vid = pipeline.import_file(f, a["title"], a["rights"], a["note"], a["credit"], video_id=a["video_id"], move=True)
+            if vid and db.settings()["auto_process"] and db.get("videos", vid)["rights"] != "unverified":
+                queue("clip", vid)                    # you just sent it, so it starts even while automation is paused
         finally:
             f.unlink(missing_ok=True)
 
 
 CANCEL = set()
-NAMES = {"clip": "making clips", "render": "rendering", "discover": "checking sources", "creator": "checking a creator", "link": "downloading", "import": "importing"}
+NAMES = {"clip": "making clips", "render": "rendering", "discover": "checking sources", "creator": "checking a creator", "link": "downloading", "import": "importing", "deliver": "importing clips"}
 
 
 def _kill(p, hard=False):
@@ -624,6 +684,9 @@ def _broken(j, why):
         db.execute("UPDATE clips SET status='error', error=? WHERE video_id=? AND status='rendering'", why, j["ref"])
     elif j["kind"] == "render":
         db.execute("UPDATE clips SET status='error', error=? WHERE id=? AND status='rendering'", why, j["ref"])
+    elif j["kind"] in ("link", "deliver") and j["ref"]:
+        db.execute("UPDATE imports SET status='failed', error=?, note=NULL, finished=? WHERE id=? AND status='fetching'", why, time.time(), j["ref"])
+        db.execute("UPDATE clips SET status='error', error=? WHERE status='rendering' AND video_id=(SELECT video_id FROM imports WHERE id=?)", why, j["ref"])
 
 
 def do_job(jid):
@@ -641,7 +704,7 @@ def do_job(jid):
 
 def work_once(run=run_isolated, heavy=None) -> bool:
     """`heavy`: only video work (True), only quick jobs (False), or everything (None). Each has its own thread, so an upload never waits for a render."""
-    j = db.one("""SELECT * FROM jobs WHERE status='queued' AND (auto=0 OR ?) AND (? IS NULL OR (kind IN('clip','render'))=?)
+    j = db.one("""SELECT * FROM jobs WHERE status='queued' AND (auto=0 OR ?) AND (? IS NULL OR (kind IN('clip','render','deliver'))=?)
                   ORDER BY kind='clip', auto, id LIMIT 1""", automatic(), heavy, heavy)
     if not j:
         return False
@@ -704,6 +767,7 @@ def start():
     for c in db.query("SELECT id, video_id FROM clips WHERE status='rendering'"):
         queue("render", c["id"])
     publish.recover()
+    importers.recover()
 
     def loop(fn, pause):
         while not STOP.is_set():
@@ -714,7 +778,7 @@ def start():
             if not busy:
                 STOP.wait(pause)
     state = {"metrics": time.time() - 6 * 3600 + 120}
-    THREADS[:] = [threading.Thread(target=loop, args=a, daemon=True) for a in ((lambda: work_once(heavy=True), 2), (lambda: work_once(heavy=False), 2), (lambda: tick(state), 5), (persist.save, 3))]
+    THREADS[:] = [threading.Thread(target=loop, args=a, daemon=True) for a in ((lambda: work_once(heavy=True), 2), (lambda: work_once(heavy=False), 2), (lambda: tick(state), 5), (lambda: importers.step(queue), 2), (persist.save, 3))]
     for t in THREADS:
         t.start()
 

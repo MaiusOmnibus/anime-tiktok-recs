@@ -1,14 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { PLATFORM, Save, STATUS, Table, Tone, api, date, jobDone, mins, num, safe, sendFile, useApi } from './lib.jsx'
+import { AddLink, Imports, RightsFields, Services } from './imports.jsx'
 import './style.css'
-
-function RightsFields({ v, set, rights, credit }) {
-  return <>
-    <label>Your right to reuse it<select value={v.rights} onChange={e => set({ ...v, rights: e.target.value })}><option value="unverified">Not confirmed yet</option>{Object.entries(rights || {}).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
-    <label>Where the permission comes from<input value={v.note} onChange={e => set({ ...v, note: e.target.value })} placeholder="Email from the creator, licence link…" /></label>
-    {credit && <label>Credit line<input value={v.credit} onChange={e => set({ ...v, credit: e.target.value })} /></label>}</>
-}
 
 function Clips({ act, conf }) {
   const [clips, load] = useApi('clips', 4000), [filter, setFilter] = useState('open'), [open, setOpen] = useState(null)
@@ -45,7 +39,7 @@ function Drawer({ c, close, act, load, conf }) {
   return <div className="back" onClick={e => e.target === e.currentTarget && close()}><section className="drawer" role="dialog" aria-label="Clip details" tabIndex={-1} ref={ref}>
     <div className="head"><h1>Clip {c.id}</h1><button onClick={close}>Close</button></div>
     <div className="split">{c.file ? <video controls playsInline poster={`/api/clips/${c.id}/thumb?v=${c.updated}`} src={`/api/clips/${c.id}/video?v=${c.updated}`} /> : <div className="blank">No video yet</div>}
-      <div><p><span className="score">{c.score}</span> <Tone s={c.status} /></p><p className="small dim">From {c.video}, {mins(c.start)} in</p>
+      <div><p><span className="score">{c.score}</span> <Tone s={c.status} /></p><p className="small dim">From {c.video}{c.start != null && `, ${mins(c.start)} in`}{c.origin && `, chosen by ${c.origin.name}`}{c.origin?.score != null && ` (its score: ${Math.round(c.origin.score * 100)} of 100)`}</p>
         {Object.entries(c.features || {}).map(([k, v]) => <div className="bar" key={k} style={{ gridTemplateColumns: '84px 1fr 38px' }}><span>{k[0].toUpperCase() + k.slice(1)}</span><i style={{ width: v * 100 + '%' }} /><span className="v">{Math.round(v * 100)}</span></div>)}
         <p className="small dim">The score estimates potential. It does not predict views.</p></div></div>
     {c.status === 'approved' && <div className="card"><h2>Publish</h2><div className="row" style={{ marginBottom: 12 }}>{Object.entries(conf?.platforms || {}).map(([p, s]) => <label className="check" key={p}><input type="checkbox" disabled={!s.connected} checked={to.includes(p)} onChange={e => setTo(e.target.checked ? [...to, p] : to.filter(x => x !== p))} />{PLATFORM[p]}{!s.connected && ' (not connected)'}</label>)}</div>
@@ -55,7 +49,7 @@ function Drawer({ c, close, act, load, conf }) {
       <label className="wide">Hook on screen<input {...field('hook')} maxLength={90} /></label>
       <label>Style<select {...field('style')}>{(conf?.styles || [c.style]).map(s => <option key={s}>{s}</option>)}</select></label>
       <label>Cut from start (seconds)<input type="number" min="0" step="0.1" {...field('trim_start')} /></label><label>Cut from end (seconds)<input type="number" min="0" step="0.1" {...field('trim_end')} /></label>
-      <label className="wide">Subtitles<textarea rows={6} {...field('captions')} /></label>
+      <label className="wide">Subtitles{c.burned && ' (already part of this footage, so changes only affect the text record)'}<textarea rows={6} {...field('captions')} /></label>
       <label className="wide">Title<input {...field('title')} /></label><label className="wide">Description<textarea rows={4} {...field('description')} /></label><label className="wide">Hashtags<input {...field('hashtags')} /></label></div>
       <div className="row" style={{ marginTop: 14 }}><button className="main" disabled={locked} onClick={save}>Save changes</button><button disabled={locked} onClick={() => act(() => api(`clips/${c.id}/regenerate`, 'POST'), 'Rendering again', load)}>Regenerate</button>
         {c.file && <Save id={c.id} v={c.updated} act={act} />}
@@ -79,27 +73,26 @@ function Queue({ act, conf }) {
 
 function Videos({ act, conf }) {
   const [videos, load] = useApi('videos'), blank = { rights: 'unverified', note: '', credit: '' }
-  const [add, setAdd] = useState({ ...blank, title: '', url: '' }), [busy, setBusy] = useState(null), [edit, setEdit] = useState(null), file = useRef()
+  const [add, setAdd] = useState({ ...blank, title: '' }), [busy, setBusy] = useState(null), [edit, setEdit] = useState(null), [tick, setTick] = useState(0), file = useRef()
   const send = async (f, id) => {
     const v = id && videos.find(x => x.id === id)
     setBusy('Starting…')
     await act(async () => {
       const job = await sendFile(f, id ? { video_id: id, rights: v.rights, note: v.rights_note, credit: v.credit } : { title: add.title, rights: add.rights, note: add.note, credit: add.credit }, p => setBusy(p < 1 ? `Uploading ${Math.floor(p * 100)}%` : 'Checking…'))
       setBusy('Checking…'); await jobDone(job)
-    }, 'Footage added', () => { load(); if (!id) setAdd({ ...blank, title: '', url: '' }) })
+    }, 'Footage added', () => { load(); if (!id) setAdd({ ...blank, title: '' }) })
     setBusy(null)
   }
-  const viaLink = () => act(() => api('videos/link', 'POST', add), r => r.needs_footage ? 'Listed. This platform does not allow downloading, so upload the original file with “Attach”.' : 'Downloading. Progress is on the Home page.', () => { load(); setAdd({ ...add, url: '', title: '' }) })
   return <><div className="head"><h1>Videos</h1><button onClick={() => act(() => api('discover', 'POST'), 'Checking creators, trending lists and the inbox', load)}>Check now</button></div>
-    <div className="card"><h2>Add footage</h2><div className="form"><label>Title<input value={add.title} onChange={e => setAdd({ ...add, title: e.target.value })} /></label><RightsFields v={add} set={setAdd} rights={conf?.rights} credit />
-      <label className="wide">Video link (or choose a file below)<input value={add.url} onChange={e => setAdd({ ...add, url: e.target.value })} type="url" inputMode="url" autoCapitalize="none" placeholder="Google Drive, Dropbox, YouTube or a direct file link" /></label></div>
-      <div className="row" style={{ marginTop: 12 }}><input ref={file} type="file" accept="video/*,.mkv,.mxf,.ts" hidden onChange={e => { const f = e.target.files[0]; if (f) send(f); e.target.value = '' }} /><button className="main" disabled={!!busy} onClick={() => file.current.click()}>{busy || 'Choose file'}</button><button disabled={!add.url} onClick={viaLink}>Add link</button></div>
-      <p className="small dim" style={{ margin: '12px 0 0' }}>{conf?.cloud ? 'Keep this page open while a file uploads. If the connection drops or the phone locks, choose the same file again and it carries on. YouTube, Twitch and Kick links are listed, but those sites do not allow downloading, so you add the original file.' : `You can also drop files into ${conf?.inbox}. Name a file after a video's id to attach it to that video.`}</p></div>
+    <AddLink act={act} conf={conf} reload={() => { load(); setTick(tick + 1) }} /><Imports act={act} tick={tick} />
+    <div className="card"><h2>Upload a video</h2><div className="form"><label>Title<input value={add.title} onChange={e => setAdd({ ...add, title: e.target.value })} /></label><RightsFields v={add} set={setAdd} rights={conf?.rights} credit /></div>
+      <div className="row" style={{ marginTop: 12 }}><input ref={file} type="file" accept="video/*,.mkv,.mxf,.ts" hidden onChange={e => { const f = e.target.files[0]; if (f) send(f); e.target.value = '' }} /><button className="main" disabled={!!busy} onClick={() => file.current.click()}>{busy || 'Choose file'}</button></div>
+      <p className="small dim" style={{ margin: '12px 0 0' }}>{conf?.cloud ? 'Keep this page open while a file uploads. If the connection drops or the phone locks, choose the same file again and it carries on.' : `You can also drop files into ${conf?.inbox}. Name a file after a video's id to attach it to that video.`}</p></div>
     <div className="card scroll">{!videos?.length ? <p className="dim">No videos yet.</p> : <Table><thead><tr><th>Video</th><th>Source</th><th className="n">Views</th><th className="n">Per hour</th><th>Reuse right</th><th>Status</th><th /></tr></thead><tbody>{videos.map(v => <tr key={v.id}>
       <td>{safe(v.url) ? <a href={v.url} target="_blank" rel="noreferrer">{v.title}</a> : v.title}<div className="small dim">{mins(v.duration)}{!v.file && `, id ${v.external_id}`}</div></td><td>{PLATFORM[v.platform]}{v.creator && <div className="small dim">{v.creator}</div>}</td><td className="n">{num(v.views)}</td><td className="n">{v.platform === 'file' ? '–' : num(v.trending)}</td>
       <td className={v.rights === 'unverified' ? 'warn' : ''}>{v.rights === 'unverified' ? '! Not confirmed' : conf?.rights[v.rights]}<div className="small dim">{v.rights_note}</div></td><td><Tone s={v.status} />{v.error && <div className="small badc">{v.error}</div>}{v.clips > 0 && <div className="small dim">{v.clips} {v.clips === 1 ? 'clip' : 'clips'}</div>}</td>
       <td><div className="row">{v.file && v.rights !== 'unverified' && v.status !== 'processing' && <button onClick={() => act(() => api(`videos/${v.id}/clip`, 'POST', {}), 'Looking for moments', load)}>{v.clips ? 'Find more' : 'Make clips'}</button>}<button onClick={() => setEdit({ id: v.id, rights: v.rights, note: v.rights_note || '', credit: v.credit || '' })}>Rights</button>
-        {v.file && v.status === 'processed' && <button onClick={() => confirm('Delete the original footage? The finished clips stay, but they can no longer be edited or made again.') && act(() => api(`videos/${v.id}/footage`, 'DELETE'), 'Footage deleted', load)}>Free space</button>}
+        {(v.file || v.sources > 0) && v.status === 'processed' && <button onClick={() => confirm('Delete the original footage? The finished clips stay, but they can no longer be edited or made again.') && act(() => api(`videos/${v.id}/footage`, 'DELETE'), 'Footage deleted', load)}>Free space</button>}
         {!v.file && v.status !== 'live' && !busy && <label className="btn">Attach<input type="file" accept="video/*,.mkv,.mxf,.ts" hidden onChange={e => { const f = e.target.files[0]; if (f) send(f, v.id); e.target.value = '' }} /></label>}</div>
         {edit?.id === v.id && <div className="form" style={{ marginTop: 10, minWidth: 260 }}><RightsFields v={edit} set={setEdit} rights={conf?.rights} credit /><button className="main" onClick={() => act(() => api('videos/' + v.id, 'PATCH', { rights: edit.rights, rights_note: edit.note, credit: edit.credit }), 'Saved', () => { load(); setEdit(null) })}>Save</button></div>}</td></tr>)}</tbody></Table>}</div></>
 }
@@ -157,8 +150,9 @@ function Settings({ act, conf, reload }) {
     <div className="card"><h2>Finding and AI</h2><div className="form">{f('use_ollama', 'Use Ollama for scores and titles when it is running', 'check')}{f('ollama_model', 'Model', 'text')}{f('ollama_url', 'Address', 'text')}{f('monitor_interval_min', 'Check creators every (minutes)')}{f('use_learning', 'Learn from results', 'check')}</div></div>
     <div className="card"><h2>Costs and storage</h2><div className="form">{f('monthly_budget', 'Pause automation at this monthly cost in $ (0: no limit)', 'number', { step: 1, min: 0 })}{f('monthly_hosting_cost', 'Cost of the idle server per month', 'number', { step: .5, min: 0 })}{f('hourly_compute_cost', 'Cost of one computing hour', 'number', { step: .01, min: 0 })}{f('rejected_keep_days', 'Delete rejected clips after days (0: keep)', 'number', { min: 0 })}{f('source_keep_days', 'Delete finished footage after days (0: keep)', 'number', { min: 0 })}</div>
       <p className="small dim" style={{ margin: '12px 0' }}>Temporary files are always deleted after each job. Costs are estimates; your host's bill is what counts.</p><Storage act={act} /></div>
-    <div className="card"><h2>Platform accounts</h2><p className="dim">Keys are stored in a private file {conf.cloud ? 'on your server' : 'on this computer'} and are never shown again. When a platform asks for a redirect address, use <code>{location.origin}/oauth/callback</code></p>{Object.entries(KEYS).map(([p, ks]) => { const on = conf.platforms[p === 'meta' ? 'facebook' : p]?.connected; return <div key={p} style={{ borderTop: '1px solid var(--line)', padding: '14px 0' }}><div className="row" style={{ marginBottom: 8 }}><strong>{p === 'meta' ? 'Instagram and Facebook' : p === 'youtube' ? 'YouTube' : PLATFORM[p]}</strong><span className={conf.keys[p] ? 'good small' : 'dim small'}>{on ? '✓ Connected for posting' : conf.keys[p] ? '✓ Keys saved' : 'No keys'}</span></div>
-      <div className="form">{ks.map(k => <label key={k}>{KEYNAME[k]}<input type="password" autoComplete="off" value={keys[p]?.[k] || ''} onChange={e => setKeys({ ...keys, [p]: { ...keys[p], [k]: e.target.value } })} /></label>)}<div className="row"><button onClick={() => act(() => api('keys/' + p, 'PUT', keys[p] || {}), 'Keys saved', () => { setKeys({ ...keys, [p]: {} }); reload() })}>Save keys</button>{conf.keys[p] && ['youtube', 'tiktok', 'meta'].includes(p) && <a className="btn" href={'/oauth/start/' + p}>{on ? 'Connect again' : 'Sign in'}</a>}{conf.keys[p] && <button className="bad" onClick={() => confirm('Remove the saved keys and disconnect?') && act(() => api('keys/' + p, 'DELETE'), 'Disconnected', reload)}>Disconnect</button>}</div></div></div> })}</div>
+    <Services act={act} conf={conf} reload={reload} />
+    <div className="card"><h2>Platform accounts</h2><p className="dim">Keys are stored in a private file {conf.cloud ? 'on your server' : 'on this computer'} and are never shown again. When a platform asks for a redirect address, use <code>{location.origin}/oauth/callback</code></p>{Object.entries(KEYS).map(([p, ks]) => { const on = conf.platforms[p === 'meta' ? 'facebook' : p]?.connected; return <div key={p} style={{ borderTop: '1px solid var(--line)', padding: '14px 0' }}><div className="row" style={{ marginBottom: 8 }}><strong>{p === 'meta' ? 'Instagram and Facebook' : p === 'youtube' ? 'YouTube' : PLATFORM[p]}</strong><span className={conf.keys[p] ? 'good small' : 'dim small'}>{p === 'twitch' && conf.twitch_clips ? '✓ Signed in, clips of your channel can be fetched' : on ? '✓ Connected for posting' : conf.keys[p] ? '✓ Keys saved' : 'No keys'}</span></div>
+      <div className="form">{ks.map(k => <label key={k}>{KEYNAME[k]}<input type="password" autoComplete="off" value={keys[p]?.[k] || ''} onChange={e => setKeys({ ...keys, [p]: { ...keys[p], [k]: e.target.value } })} /></label>)}<div className="row"><button onClick={() => act(() => api('keys/' + p, 'PUT', keys[p] || {}), 'Keys saved', () => { setKeys({ ...keys, [p]: {} }); reload() })}>Save keys</button>{conf.keys[p] && ['youtube', 'tiktok', 'meta', 'twitch'].includes(p) && <a className="btn" href={'/oauth/start/' + p}>{on || (p === 'twitch' && conf.twitch_clips) ? 'Connect again' : 'Sign in'}</a>}{conf.keys[p] && <button className="bad" onClick={() => confirm('Remove the saved keys and disconnect?') && act(() => api('keys/' + p, 'DELETE'), 'Disconnected', reload)}>Disconnect</button>}</div></div></div> })}</div>
     {conf.password && <Account act={act} />}</>
 }
 
@@ -183,7 +177,7 @@ function Login({ done }) {
     <label>Password<input type="password" name="password" autoComplete="current-password" autoFocus required value={p} onChange={e => set(e.target.value)} /></label>{err && <p className="badc" role="alert">{err}</p>}<button className="main" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button></form>
 }
 
-const JOB = { clip: 'Make clips', render: 'Render', discover: 'Check creators and trends', creator: 'Look up creator', link: 'Download video', import: 'Import upload' }
+const JOB = { clip: 'Make clips', render: 'Render', discover: 'Check creators and trends', creator: 'Look up creator', link: 'Download video', import: 'Import upload', deliver: 'Import clips' }
 let installer = null
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; dispatchEvent(new Event('can-install')) })
 function Install() {
@@ -195,12 +189,13 @@ function Install() {
 }
 
 function Home({ act, conf, ov, reload, reOv }) {
-  const [jobs, load] = useApi('jobs', 2500), now = Date.now() / 1000
+  const [jobs, load] = useApi('jobs', 2500), [tick, setTick] = useState(0), now = Date.now() / 1000
   if (!ov) return <p className="dim">Loading…</p>
   const st = ov.automation, set = (s, m) => act(() => api('automation/' + s, 'POST'), r => m + (r.moved ? ` ${r.moved} missed ${r.moved === 1 ? 'post was' : 'posts were'} given a new time.` : ''))
-  const live = (jobs || []).filter(j => ['running', 'queued'].includes(j.status)), bad = (jobs || []).filter(j => j.status === 'failed' && now - j.finished < 86400), done = (jobs || []).filter(j => j.status === 'done' && !['discover', 'creator'].includes(j.kind)).slice(0, 5)
+  const live = (jobs || []).filter(j => ['running', 'queued'].includes(j.status)), bad = (jobs || []).filter(j => j.status === 'failed' && !(j.ref && ['link', 'deliver'].includes(j.kind)) && now - j.finished < 86400), done = (jobs || []).filter(j => j.status === 'done' && !['discover', 'creator'].includes(j.kind)).slice(0, 5)
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, stop = j => act(() => api(`jobs/${j.id}/stop`, 'POST'), 'Stopping', load)
   return <><div className="head"><h1>Home</h1></div>
+    <AddLink act={act} conf={conf} reload={() => setTick(tick + 1)} /><Imports act={act} tick={tick} />
     <div className="card auto"><div><h2><span className={'dot ' + st} />Automation is {{ running: 'running', paused: 'paused', off: 'off' }[st]}</h2><p className="dim small">{st === 'running' ? 'Checks creators, cuts authorized footage and sends out scheduled posts, also when this page is closed.' : 'Nothing happens on its own. Jobs you start yourself still run.'} {ov.approval_mode ? 'Every clip waits for your approval.' : 'Strong clips are published without asking.'}</p></div>
       <div className="row">{st === 'running' ? <button onClick={() => set('paused', 'Paused.')}>Pause</button> : <button className="main" onClick={() => set('running', 'Automation is running.')}>{st === 'paused' ? 'Resume' : 'Start'}</button>}</div></div>
     {ov.over_budget && <div className="card warn">! This month's estimated cost reached your limit of ${ov.budget}. Automation waits until next month or a higher limit.</div>}

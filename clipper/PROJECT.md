@@ -7,7 +7,9 @@ Read this first when continuing the work. Usage is in README.md.
 * Whole-video analysis decodes keyframes only. A full 1080p60 decode took over 3 minutes for a 16 minute source. Dense tracking runs on the chosen passage.
 * Frames are composed in Python (OpenCV) and piped to FFmpeg: a moving crop with sub-pixel motion is not practical with FFmpeg filters alone.
 * A face only counts if the MediaPipe face mesh fits it. The detector alone sees faces in round objects.
-* No yt-dlp: downloading from YouTube, Twitch or Kick is against their terms.
+* No yt-dlp: downloading from YouTube, Twitch or Kick is against their terms. Links to them go through a clipping service with the owner's own account (`importers/`).
+* The import state is saved before and after every step that can cost credits (`importers/__init__.py`), because none of the services offers a key against double orders.
+* Services are asked for upright clips without subtitles, so Clipper's editing works on them. A service clip has its own footage file (`clips.source`).
 * Speaker numbers come from one voice embedding per sentence, not full diarization. They stop clips from ending on someone else's small talk.
 
 ## Hosting (see deploy/README.md)
@@ -23,7 +25,7 @@ Read this first when continuing the work. Usage is in README.md.
 * `.github/workflows/test-windows.yml` installs it on a clean Windows machine and makes a real clip. The Modal workflow stays available and does nothing without its secrets.
 
 ## Data (`clipper_data/`, not in git)
-`clipper.db` (tables: creators, videos, clips, posts, metrics, jobs, logs, costs, settings), `sources/`, `work/<video>/` (cached analysis, safe to delete), `clips/`, `inbox/`, `credentials/`.
+`clipper.db` (tables: creators, videos, clips, posts, metrics, jobs, imports, logs, costs, settings), `sources/`, `work/<video>/` (cached analysis, safe to delete), `clips/`, `inbox/`, `credentials/`.
 
 ## Tested with real footage
 NASA video iss072m261061434 (astronaut Don Pettit, public domain, 1080p60, 16 min).
@@ -36,6 +38,7 @@ NASA video iss072m261061434 (astronaut Don Pettit, public domain, 1080p60, 16 mi
 - Container with 4 cores and 8 GB, driven by an emulated phone: sign-in, 90 MB upload with lost connections and a closed page, playback, edit, download, approve, schedule, post, pause and resume. The server was killed in the middle of a job; a new one with only the volume finished it.
 
 ## Not tested against the real service yet
+Vizard, Klap, Reap and OpusClip: only the refusal of a wrong key was seen on their real servers. Everything after that follows their documentation and was tested with a stand-in. OpusClip documents neither the answer to a new project nor a project status, so that part is the least certain.
 YouTube, Twitch, Kick, TikTok, Instagram and Facebook calls are written from their documentation and tested with stand-ins only. They need keys. Hardware encoders and non-English speech are also untested.
 
 ## Ideas for later
