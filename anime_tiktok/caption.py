@@ -19,10 +19,14 @@ def _tag(text: str) -> str:
     return "#" + re.sub(r"[^A-Za-z0-9]", "", text).lower()
 
 
-def build(topic: str, mode: str, items: list[AnimeInfo], extra_terms: list[str]) -> dict:
-    hook = topic.strip()
-    hook = hook[0].upper() + hook[1:]
-    lines = [f"{hook} you need to watch 👀", ""]
+def build(topic: str, mode: str, items: list[AnimeInfo], extra_terms: list[str],
+          hook: str | None = None, hashtags: list[str] | None = None) -> dict:
+    if hook:                      # a finished title from the category rotation
+        first = f"{hook} 👀"
+    else:
+        first = topic.strip()
+        first = f"{first[0].upper() + first[1:]} you need to watch 👀"
+    lines = [first, ""]
     for i, a in enumerate(items, 1):
         year = f" ({a.release_year})" if a.release_year else ""
         status = " – still airing" if a.status == "RELEASING" else ""
@@ -30,7 +34,7 @@ def build(topic: str, mode: str, items: list[AnimeInfo], extra_terms: list[str])
     lines += ["", "Which one have you seen? Drop your rating in the comments ⬇️",
               "Save this for your watchlist 📌"]
     tags = list(BASE_TAGS)
-    tags += MODE_TAGS.get(mode, [])
+    tags += [_tag(h) for h in hashtags] if hashtags else MODE_TAGS.get(mode, [])
     for term in extra_terms:
         t = _tag(term)
         tags += [t, t + "anime"] if len(t) > 2 else []

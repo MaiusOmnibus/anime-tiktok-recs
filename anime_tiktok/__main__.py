@@ -1,5 +1,7 @@
 """Command line interface.
 
+  python -m anime_tiktok plan                       # what the rotation picks next
+  python -m anime_tiktok auto [--research FILE]     # build it
   python -m anime_tiktok topic "5 underrated isekai anime" [--backend api|local|manifest]
   python -m anime_tiktok titles "Sonny Boy" "Odd Taxi" --topic "2 mind-bending anime"
   python -m anime_tiktok short "2026-12-19 - 5 underrated isekai anime"
@@ -26,6 +28,13 @@ def main(argv=None):
     t.add_argument("--backend", default=default_backend, choices=["api", "local", "manifest"])
     t.add_argument("--allow-repeats", action="store_true")
 
+    pl = sub.add_parser("plan", help="show the next category in the rotation, with a shortlist")
+    pl.add_argument("--category")
+    au = sub.add_parser("auto", help="choose category, title and anime automatically and build the images")
+    au.add_argument("--research", help="JSON file with researched picks (see DAILY_RUN.md)")
+    au.add_argument("--category", help="force one category")
+    au.add_argument("--backend", default=default_backend, choices=["api", "local", "manifest"])
+
     ti = sub.add_parser("titles", help="build images for specific anime titles or AniList ids")
     ti.add_argument("titles", nargs="+")
     ti.add_argument("--topic", default=None)
@@ -46,6 +55,13 @@ def main(argv=None):
 
     if a.cmd == "topic":
         res = pipeline.run_topic(a.topic, a.backend, a.allow_repeats)
+        print(json.dumps({k: v for k, v in res.items() if k != "caption"}, indent=2, ensure_ascii=False))
+    elif a.cmd == "plan":
+        from . import autopilot
+        print(json.dumps(autopilot.plan(a.category), indent=2, ensure_ascii=False))
+    elif a.cmd == "auto":
+        from . import autopilot
+        res = autopilot.run(a.research, a.category, a.backend)
         print(json.dumps({k: v for k, v in res.items() if k != "caption"}, indent=2, ensure_ascii=False))
     elif a.cmd == "titles":
         topic = a.topic or (a.titles[0] if len(a.titles) == 1 else f"{len(a.titles)} anime recommendations")

@@ -18,7 +18,7 @@ MEDIA_FIELDS = """
   streamingEpisodes { title thumbnail url site }
   coverImage { large } bannerImage
   description(asHtml: false)
-  relations { edges { relationType node { id type format title { romaji english } } } }
+  relations { edges { relationType(version: 2) node { id type format status title { romaji english } } } }
 """
 
 
@@ -82,8 +82,9 @@ def discover(page: int = 1, per_page: int = 50, **filters) -> tuple[list[dict], 
     return data["media"], data["pageInfo"]["hasNextPage"]
 
 
-def recommendations(media_id: int, per_page: int = 25) -> list[dict]:
+def recommendations(media_id: int, per_page: int = 25, min_rating: int | None = None) -> list[dict]:
     q = (f"query($id:Int,$n:Int){{ Media(id:$id){{ recommendations(perPage:$n, sort:RATING_DESC){{ "
          f"nodes {{ rating mediaRecommendation {{ {MEDIA_FIELDS} }} }} }} }} }}")
     nodes = gql(q, {"id": media_id, "n": per_page})["Media"]["recommendations"]["nodes"]
-    return [n["mediaRecommendation"] for n in nodes if n.get("mediaRecommendation")]
+    return [n["mediaRecommendation"] for n in nodes if n.get("mediaRecommendation")
+            and (min_rating is None or (n.get("rating") or 0) >= min_rating)]

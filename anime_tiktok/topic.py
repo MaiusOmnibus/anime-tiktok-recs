@@ -136,6 +136,13 @@ def parse(topic: str, current_year: int) -> TopicQuery:
     return q
 
 
+def usable(media: dict) -> bool:
+    """A standalone show with a verified episode count and enough official stills."""
+    return (not media.get("isAdult") and media.get("format") in ("TV", "ONA")
+            and media["status"] in ("FINISHED", "RELEASING") and not info_mod.is_sequel(media)
+            and (info_mod.released_episodes(media) or 0) >= 4 and screenshots.has_enough_thumbnails(media))
+
+
 def find_anime(q: TopicQuery, exclude_ids: set[int], max_pages: int = 20) -> list[dict]:
     """Candidate AniList media for the topic, best first, filtered to
     standalone entries with verified episode counts and enough real episode
@@ -161,15 +168,7 @@ def find_anime(q: TopicQuery, exclude_ids: set[int], max_pages: int = 20) -> lis
     for media in (m for p in pages for m in p):
         if media["id"] in exclude_ids or media["id"] in seen_franchise:
             continue
-        if media.get("isAdult") or media.get("format") not in ("TV", "ONA"):
-            continue
-        if media["status"] not in ("FINISHED", "RELEASING"):
-            continue
-        if info_mod.is_sequel(media):
-            continue
-        if not info_mod.released_episodes(media) or info_mod.released_episodes(media) < 4:
-            continue
-        if not screenshots.has_enough_thumbnails(media):
+        if not usable(media):
             continue
         out.append(media)
         seen_franchise |= info_mod.franchise_ids(media)

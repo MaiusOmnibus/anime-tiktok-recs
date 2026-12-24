@@ -159,6 +159,9 @@ def build_info(media: dict, preferred_genres: list[str] | None = None, cross_che
             }
             if media["status"] == "FINISHED" and mal.get("episodes") and mal["episodes"] != eps:
                 warnings.append(f"Episode count differs: AniList {eps} vs MAL {mal['episodes']}.")
+            year = media.get("seasonYear") or (media.get("startDate") or {}).get("year")
+            if year and mal.get("year") and abs(mal["year"] - year) > 1:
+                warnings.append(f"Release year differs: AniList {year} vs MAL {mal['year']}.")
             if not title_en and mal.get("title_english"):
                 display = mal["title_english"]
                 warnings.append("English title taken from MyAnimeList.")

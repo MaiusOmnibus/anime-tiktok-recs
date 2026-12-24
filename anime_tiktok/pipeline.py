@@ -112,10 +112,11 @@ def run_titles(titles: list[str], topic: str, backend: str = "manifest") -> dict
     return finish(project, topic, "best", [], results, backend)
 
 
-def finish(project: str, topic: str, mode: str, terms: list[str], results: list[dict], backend: str) -> dict:
+def finish(project: str, topic: str, mode: str, terms: list[str], results: list[dict], backend: str,
+           hook: str | None = None, hashtags: list[str] | None = None, meta: dict | None = None) -> dict:
     S = drive.STAGING_ROOT
     infos = [r["info"] for r in results]
-    cap = caption_mod.build(topic, mode, infos, terms)
+    cap = caption_mod.build(topic, mode, infos, terms, hook, hashtags)
     info_dir = S / "Anime Information" / project
     (info_dir / "caption.txt").write_text(cap["caption"])
     ready = S / "Ready to Post" / project
@@ -139,7 +140,7 @@ def finish(project: str, topic: str, mode: str, terms: list[str], results: list[
     }
     (info_dir / "project.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False))
     history.add([{"anilist_id": i.anilist_id, "title": i.display_title, "project": project,
-                  "topic": topic, "franchise_ids": sorted(info_mod.franchise_ids(r["media"]))}
+                  "topic": topic, "franchise_ids": sorted(info_mod.franchise_ids(r["media"])), **(meta or {})}
                  for i, r in zip(infos, results)])
 
     if backend == "api":
