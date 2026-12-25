@@ -16,12 +16,14 @@ dashboard and queueing steps. The formats and what each one needs are in `anime_
 `db_list` `features` with `as_file: true` (all pages into `output/features_db.txt`; an empty file if there are none). If it can't be read, make a
 recommendation instead.
 ```bash
-python -m anime_tiktok features plan --db output/features_db.txt --settings output/settings.json [--format feature:character-facts] [--media manhwa]
+python -m anime_tiktok features plan --db output/features_db.txt --posts output/posts_db.txt --settings output/settings.json [--format feature:character-facts] [--media manhwa]
 ```
-- `"make": "recommendation"`: go back to `DAILY_RUN.md` step 4.
+Before planning a second post in the same run, `db_list` `posts` and `features` into those files again, so the first one counts.
+- `"make": "recommendation"`: go back to `DAILY_RUN.md` step 4, and keep its `look`.
 - `"make": "feature"`: it gives the format, media type, `guide`, an `angle` (reach and era), series that fit it with their characters' ids, and
   what to avoid. Pick a series from `ideas`, or a better one you found that fits the angle. The example title is only an example: find your
   own topic, look at what people are discussing now, and don't copy `recent_posts`.
+- `look` is what to try this time: write the title in the `headline` style if it sounds natural. The code uses the `visual`.
 
 ## b. Research and write `output/script.json`
 ```json
@@ -51,8 +53,8 @@ python -m anime_tiktok features check output/script.json --db output/features_db
 python -m anime_tiktok features build output/script.json --db output/features_db.txt --settings output/settings.json [--requested]
 python -m anime_tiktok short "<project>"
 ```
-Fix real mistakes and try again, at most 3 times. Never bend a quote or a claim to pass. If it still fails, plan another format with `--format`, or
-make a recommendation. Use `--requested` for a request, so it doesn't count in the rotation.
+Fix real mistakes and try again, at most 3 times. Never bend a quote or a claim to pass. If it still fails, plan again with
+`--skip <its priority>` for the next category in line, rather than making a weak post. Use `--requested` for a request, so it doesn't count in the rotation.
 
 **Look at every slide**: the right characters, readable text, nothing cut off, suitable for a general audience, labels in place, no spoilers on the
 opening slide, and each fact matching its quote in `project.json`. Portraits are of the right person but may show a later look: check that against

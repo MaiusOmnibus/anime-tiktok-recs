@@ -28,7 +28,10 @@ Search by title and compare creation times, since the folder listing has several
 ## 1. Read the dashboard (claude-artifacts tools)
 - `db_get` `settings/main`: save its data as `output/settings.json`. If the dashboard can't be reached, go on with
   the defaults: write `{}` to that file, make one automatic post, skip every other dashboard step, and say so.
-- `db_list` `requests` (keep those with `status: "waiting"`, oldest first) and `db_list` `posts`.
+- `db_get` `priorities/main` with `as_file: true`: save `{"version": <its version>, "data": <its data>}` as `output/priorities.json`, beside the
+  settings. If it doesn't exist yet, skip this.
+- `db_list` `requests` (keep those with `status: "waiting"`, oldest first).
+- `db_list` `posts` with `as_file: true`, all pages into `output/posts_db.txt`.
 
 ## 2. Requests to publish an edited post (`type: "publish"`)
 For each: `db_get` `posts/<post>`. If its `sent` already has that `service`, delete the request and go on.
@@ -43,17 +46,31 @@ For each: `db_get` `posts/<post>`. If its `sent` already has that `service`, del
 
 ## 3. How many posts to make
 1. One for each waiting `type: "generate"` request, at most 3 per run. Use its `media` and `category` if they are set.
-2. Then, if `autoGenerate` is true, automatic posts until today (UTC) has `postsPerDay` of them. Count the `posts` with
-   `auto: true` and today's `createdAt`. If the dashboard can't be reached, count Buffer's TikTok posts created today
-   whose text contains "Save this for your" instead.
+2. Then the automatic posts:
+   ```bash
+   python -m anime_tiktok priorities today --posts output/posts_db.txt --settings output/settings.json
+   ```
+   Make `make` of them. It never goes over `postsPerDay`: news queued in the last day takes the place of that many posts, and without news
+   all of them are made here. If the dashboard can't be reached, count Buffer's TikTok posts created today whose text contains
+   "Save this for your" instead.
+3. If it says `review_due`, do the weekly review below first. A review that fails never stops the posts.
 
 If there is nothing to make, skip to step 7.
 
-Posts with a `news` field belong to `NEWS_RUN.md`. They never count here, and this run never makes news.
+Posts with a `news` field belong to `NEWS_RUN.md`. This run never makes news.
+
+### The weekly review
+1. Buffer `list_posts` with `includeMetrics: true`, `status: ["sent"]`, `first: 100` and `dueAt` from 30 days ago until now, every page. Save each answer
+   unchanged as `output/metrics1.json` and so on; if the tool already saved it to a file, use that file. Never type numbers in by hand.
+2. `python -m anime_tiktok priorities review --posts output/posts_db.txt --settings output/settings.json --metrics output/metrics1.json [...]`
+3. Save the file it names under `save` with `db_write_files`. Then write `output/priorities.json` again from it, so today's posts use it.
+
+It compares each post with the average of its own platform and moves the targets a little towards what does better, or leaves them alone until there is
+enough data. The limits are in `anime_tiktok/priorities.py`. Never set targets by hand. Metrics Buffer doesn't report are listed as `missing`, not guessed.
 
 ## 4. Make one post (repeat for each)
-**First, which kind.** If the request's `category` starts with `feature:`, or for every automatic post, follow `FEATURES.md`. Its plan step decides
-between the other formats and a recommendation. When it answers `recommendation`, and for all other requests, continue here.
+**First, which kind.** If the request's `category` starts with `feature:`, or for every automatic post, follow `FEATURES.md`. Its plan step picks
+the category that is furthest behind its share of the week. When it answers `recommendation`, and for all other requests, continue here.
 
 **a. See what is next**
 ```bash
@@ -71,6 +88,7 @@ category, a suggested title, and a shortlist that already passes the category's 
 - Every pick must really fit the category. If `guide` is not empty, each pick must meet it.
 - When `needs_research` is true, and always for `another-season` and `needs-anime`, each pick needs a one-sentence reason
   and 2 different source links that you opened or saw in search results. Never make up a link or a reason.
+- For an automatic post, write the title in the style the plan step gave as `look.headline`, if that sounds natural. The code picks the opening picture.
 - Write a short, natural title that makes people want to swipe and that the picks really deliver. At most 52 characters;
   if it has a count, it must be 5; no `\ / * " < > |` or `#`. Vary the wording: compare with `recent_posts`. No spoilers.
 - When `kind` is `theme` or `trend`, you may use a fresher theme you found instead: set `category` to
@@ -154,5 +172,5 @@ After each finished post, whether or not it was queued:
   anything in Drive.
 
 ## 8. Report
-A few lines: for each post the media type, category, title and 5 series; the Drive folder link; Buffer post ids and
+A few lines: the last 7 days against the targets, and what a review changed; for each post the media type, category, title and 5 series; the Drive folder link; Buffer post ids and
 scheduled times; requests done or failed; whether the history was saved; and anything that failed or was skipped.

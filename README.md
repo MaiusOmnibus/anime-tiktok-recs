@@ -76,9 +76,16 @@ python -m unittest tests.test_features
 | `features.py` | Rotation, ideas, checks, repeats |
 | `feature_slides.py`, `features_build.py` | Layouts, pictures, captions, records |
 
-`featureShare` (dashboard) is the percent of automatic posts that use them. Groups take turns, then formats within a group, across media types,
+Formats take turns within a category, across media types,
 popular/underrated/trending and old/new series. A series rests 14 days, and the same format on it 120. Similar-series picks go into the shared history,
 so nothing is recommended twice. The scheduled run follows `FEATURES.md`.
+
+### What gets posted: `priorities.py`
+`targets` (dashboard) shares out a rolling seven days: recommendations 45% (a third of them similar series), news 20%, characters 10%, explained 10%, hidden
+details 10%, manga vs anime 5%. The category furthest behind comes next. News takes slots from the daily total, unused news room goes to the others, and
+major breaking news may go over its share. Once a week the targets move towards what performs better on Buffer's numbers, by about a quarter at most at a
+time, never below half of the owner's own target (or 3%) or more than 15 points above it. It needs 20 measured posts over 14 days first. Headline styles and opening
+pictures rotate and are measured the same way.
 
 ## News
 

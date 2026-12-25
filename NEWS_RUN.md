@@ -21,6 +21,8 @@ cd <repo checkout> && pip install -q -r requirements.txt && mkdir -p output/news
 which ffmpeg || (sudo apt-get update -q; sudo apt-get install -y -q ffmpeg) >/dev/null 2>&1
 ```
 - `db_get` `settings/main` → save its data as `output/settings.json`. If `newsOn` is false, stop.
+- `db_get` `priorities/main`: if it exists, save `{"version": <its version>, "data": <its data>}` as `output/priorities.json`.
+- `db_list` `posts` with `as_file: true`, all pages → `output/posts_db.txt`.
 - `db_list` `news` with `as_file: true`, limit 1000, all pages into one file → `output/news_db.txt` (an empty file if there are
   no records). **If the news database can't be read, stop**: without it, stories would repeat.
 
@@ -53,10 +55,13 @@ Save the listed `files` with `db_write_files` right away, so the next run knows 
 
 ## 4. Decide and build
 ```bash
-python -m anime_tiktok news build --db output/news_db.txt --settings output/settings.json
+python -m anime_tiktok news build --db output/news_db.txt --posts output/posts_db.txt --settings output/settings.json
 ```
 It picks at most one post: a major story, the Sunday recap, next month's releases (last week of the month), or the evening
 summary (from 5 pm Chicago, 3 or more stories). `built: null` means nothing is due: stop here.
+
+News has a share of the week's posts (`priorities.py`). Once it has had that, only major breaking news still gets a post; other stories wait for a recap.
+Never make a post just to fill the share: the daily run gives unused room to the other categories.
 
 Otherwise run `python -m anime_tiktok short "<project>"` and **look at every slide**: right series, readable, nothing cut off,
 suitable for a general audience, and every statement matches the evidence in `project.json`. If something is wrong, don't
@@ -71,7 +76,7 @@ the `news` collection again, and don't queue if this post's `key` is already the
 ## 6. Queue
 Only if `newsAutoPost` is true. First list each channel's posts created in the last 3 days and stop if the title is already there.
 Post fields are as in `DAILY_RUN.md` step 5, with alt text `"<slide title> news slide"`.
-- `newsTiming: "queue"`: work out the next free slot from `get_channel` (posting schedule) and the scheduled posts. If it is within 24
+- `newsTiming: "queue"`: work out the next free slot from `get_channel` (posting schedule) and the scheduled posts. If it is within 48
   hours for a single story or daily summary, or 72 hours for a recap or next month's releases, use `mode: "addToQueue"`. Otherwise
   the news would be old: leave the post `ready` and say so.
 - `newsTiming: "soon"`: `mode: "customScheduled"` with `dueAt` 15 minutes from now, but between 8:00 and 22:30 Chicago time and at
