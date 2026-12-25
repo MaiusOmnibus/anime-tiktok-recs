@@ -20,6 +20,7 @@ from . import config, drive, music as music_mod
 W, H = 1080, 1920
 CARD_Y = 260            # leaves room for the topic above and Shorts' buttons below
 SECONDS_PER_CARD = 4.0  # time each card is on screen, including its slide in
+NEWS_SECONDS = 5.5      # news slides have more to read
 SLIDE = 0.4
 FPS = 30
 MUSIC_DIR = config.ASSETS / "music"
@@ -28,6 +29,9 @@ MUSIC_TYPES = {".mp3", ".m4a", ".wav", ".ogg", ".flac"}
 
 def _frame(card_path: Path, heading: str, out: Path) -> None:
     card = Image.open(card_path).convert("RGB")
+    if card.size == (W, H):      # news slides are already full height and carry their own headline
+        card.save(out)
+        return
     if card.size != (config.CANVAS_W, config.CANVAS_H):
         card = card.resize((config.CANVAS_W, config.CANVAS_H), Image.LANCZOS)
     scale = H / card.height
@@ -66,19 +70,22 @@ def build(project: str, heading: str | None = None) -> Path:
     folder = drive.STAGING_ROOT / "Ready to Post" / project
     # the opening (00) and closing (99) slides are for swiping; the video has its own heading
     cards = [c for c in sorted(folder.glob("[0-9][0-9]_*.jpg")) if c.name[:2] not in ("00", "99")]
+    record = drive.STAGING_ROOT / "Anime Information" / project / "project.json"
+    news = record.exists() and json.loads(record.read_text()).get("news")
+    if news:                     # the headline slide is part of the story
+        cards = [c for c in sorted(folder.glob("[0-9][0-9]_*.jpg")) if c.name[:2] != "99"]
     if not cards:
         raise RuntimeError(f"No finished cards in {folder}")
-    record = drive.STAGING_ROOT / "Anime Information" / project / "project.json"
     if not heading and record.exists():
         heading = json.loads(record.read_text()).get("topic")
     heading = (heading or re.sub(r" \(\d+\)$", "", project.split(" - ", 1)[-1])).upper()
-    out = render(cards, heading, folder / "short.mp4", project)
+    out = render(cards, heading, folder / "short.mp4", project, NEWS_SECONDS if news else SECONDS_PER_CARD)
     (folder / "youtube.txt").write_text(youtube_text((folder / "caption.txt").read_text()))
     return out
 
 
-def render(cards: list[Path], heading: str, out: Path, seed: str) -> Path:
-    step = SECONDS_PER_CARD - SLIDE
+def render(cards: list[Path], heading: str, out: Path, seed: str, seconds: float = SECONDS_PER_CARD) -> Path:
+    step = seconds - SLIDE
     total = step * len(cards) + SLIDE
     music = find_music()
 
@@ -87,7 +94,7 @@ def render(cards: list[Path], heading: str, out: Path, seed: str) -> Path:
         for i, card in enumerate(cards):
             frame = Path(tmp) / f"{i:02d}.png"
             _frame(card, heading, frame)
-            cmd += ["-loop", "1", "-framerate", str(FPS), "-t", str(SECONDS_PER_CARD), "-i", str(frame)]
+            cmd += ["-loop", "1", "-framerate", str(FPS), "-t", str(seconds), "-i", str(frame)]
         if music:
             cmd += ["-stream_loop", "-1", "-i", str(music)]
         else:

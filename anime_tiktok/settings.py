@@ -14,6 +14,15 @@ DEFAULTS = {
     "openingSlide": True,
     "closingSlide": True,
     "disabledCategories": [],
+    # news module (news.py)
+    "newsOn": True,
+    "newsAutoPost": True,       # queue finished news posts; off = leave them ready on the dashboard
+    "newsPerDay": 2,            # the most news posts a day, breaking news and recaps together
+    "newsDaily": True,
+    "newsWeekly": True,
+    "newsUpcoming": True,       # "Anime releasing next month"
+    "newsRumors": False,        # rumors are never presented as fact; when on, they get a RUMOR label
+    "newsTiming": "queue",      # "queue" = next free Buffer slot, "soon" = its own time, minutes after it is made
 }
 current = json.loads(json.dumps(DEFAULTS))
 

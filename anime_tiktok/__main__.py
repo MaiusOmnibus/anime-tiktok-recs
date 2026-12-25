@@ -54,6 +54,12 @@ def main(argv=None):
     rs = sub.add_parser("reshort", help="remake the Short of a post that was edited on the dashboard")
     rs.add_argument("folder", help="folder with that post's 01.jpg to 05.jpg")
     rs.add_argument("--title", required=True)
+    nw = sub.add_parser("news", help="find, check and build news posts (see NEWS_RUN.md)")
+    nw.add_argument("step", choices=["scan", "check", "plan", "build"])
+    nw.add_argument("file", nargs="?", help="stories.json, for check")
+    nw.add_argument("--db", help="the dashboard's news collection, as saved by db_list")
+    nw.add_argument("--settings", help="JSON file with the dashboard's settings")
+    nw.add_argument("--backend", default=default_backend, choices=["api", "local", "manifest"])
     sub.add_parser("history-records", help="past posts as files for the dashboard")
     sub.add_parser("catalog", help="the category list for the dashboard, as JSON")
     sub.add_parser("history", help="list previously used anime")
@@ -83,6 +89,14 @@ def main(argv=None):
         topic = a.topic or (a.titles[0] if len(a.titles) == 1 else f"{len(a.titles)} anime recommendations")
         res = pipeline.run_titles(a.titles, topic, a.backend)
         print(json.dumps({k: v for k, v in res.items() if k != "caption"}, indent=2, ensure_ascii=False))
+    elif a.cmd == "news":
+        from . import news, news_build, settings
+        settings.load(a.settings)
+        if a.step == "check" and not a.file:
+            p.error("news check needs a stories file")
+        res = (news.scan(a.db) if a.step == "scan" else news.check_file(a.file, a.db) if a.step == "check" else
+               news.plan(news.load_db(a.db)) if a.step == "plan" else news_build.build(a.db, backend=a.backend))
+        print(json.dumps(res, indent=1, ensure_ascii=False))
     elif a.cmd == "short":
         from . import video
         print(video.build(a.project))

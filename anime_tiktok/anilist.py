@@ -18,6 +18,7 @@ MEDIA_FIELDS = """
   streamingEpisodes { title thumbnail url site }
   externalLinks { site url type language }
   coverImage { large extraLarge } bannerImage
+  trailer { id site thumbnail }
   description(asHtml: false)
   relations { edges { relationType(version: 2) node { id type format status title { romaji english } } } }
 """
