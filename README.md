@@ -61,6 +61,26 @@ python -m anime_tiktok auto      # build it, no input needed
 * The rotation is read from `data/history.json`, which now also stores each entry's `category`. Anime
   in the history are never used again.
 
+## News
+
+Anime, manga, manhwa and manhua news as 1080×1920 slides, next to the recommendations and without touching them.
+```bash
+python -m anime_tiktok news scan  --db FILE               # leads from news feeds and AniList
+python -m anime_tiktok news check stories.json --db FILE  # refuses anything its sources don't support
+python -m anime_tiktok news build --db FILE               # makes the post that is due, if any
+python -m unittest tests.test_news
+```
+| Module | Does |
+|---|---|
+| `news_sources.py` | Trusted outlets and official sites, feeds, article dates |
+| `news.py` | Checks, duplicates, importance, what is due |
+| `news_slides.py` | The slides |
+| `news_build.py` | Slides, caption and records for the existing video, bundle, Drive and Buffer steps |
+
+A story needs an official page, two reliable outlets, or one that AniList agrees with. Every number, month, season and
+release date must appear in the evidence; the picture comes from the same AniList entry. Rumors are off by default and always
+labelled. Covered stories live in the dashboard's `news` collection. The scheduled run follows `NEWS_RUN.md`.
+
 ## What happens for a topic
 
 1. **Parse the topic**: count, mode (underrated / popular / best / recent / "like X"),

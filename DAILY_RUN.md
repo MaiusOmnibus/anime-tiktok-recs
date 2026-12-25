@@ -49,6 +49,8 @@ For each: `db_get` `posts/<post>`. If its `sent` already has that `service`, del
 
 If there is nothing to make, skip to step 7.
 
+Posts with a `news` field belong to `NEWS_RUN.md`. They never count here, and this run never makes news.
+
 ## 4. Make one post (repeat for each)
 **a. See what is next**
 ```bash
