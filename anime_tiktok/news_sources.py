@@ -99,9 +99,11 @@ def plain(text: str) -> str:
 
 
 def page_text(url: str) -> str | None:
-    """An article's words, or None if this session can't open it."""
+    """An article's words, or None if this session can't read it. Some sites (Crunchyroll) send an almost empty page
+    that only a browser fills in; that says nothing about the article, so it counts as unread, not as a mismatch."""
     r = _get(url)
-    return plain(r.text) if r is not None else None
+    text = plain(r.text) if r is not None else ""
+    return text if len(text) >= 600 else None
 
 
 def feeds() -> tuple[list[dict], list[str]]:
