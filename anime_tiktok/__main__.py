@@ -54,6 +54,15 @@ def main(argv=None):
     rs = sub.add_parser("reshort", help="remake the Short of a post that was edited on the dashboard")
     rs.add_argument("folder", help="folder with that post's 01.jpg to 05.jpg")
     rs.add_argument("--title", required=True)
+    ft = sub.add_parser("features", help="characters, hidden details, manga vs anime, explainers and similar series (see FEATURES.md)")
+    ft.add_argument("step", choices=["plan", "check", "build"])
+    ft.add_argument("file", nargs="?", help="script.json, for check and build")
+    ft.add_argument("--db", help="the dashboard's features collection, as saved by db_list")
+    ft.add_argument("--settings", help="JSON file with the dashboard's settings")
+    ft.add_argument("--format", help="plan one format, for a request")
+    ft.add_argument("--media", choices=media_mod.KINDS)
+    ft.add_argument("--requested", action="store_true", help="the owner asked for it, so it doesn't count in the rotation")
+    ft.add_argument("--backend", default=default_backend, choices=["api", "local", "manifest"])
     nw = sub.add_parser("news", help="find, check and build news posts (see NEWS_RUN.md)")
     nw.add_argument("step", choices=["scan", "check", "plan", "build"])
     nw.add_argument("file", nargs="?", help="stories.json, for check")
@@ -89,6 +98,17 @@ def main(argv=None):
         topic = a.topic or (a.titles[0] if len(a.titles) == 1 else f"{len(a.titles)} anime recommendations")
         res = pipeline.run_titles(a.titles, topic, a.backend)
         print(json.dumps({k: v for k, v in res.items() if k != "caption"}, indent=2, ensure_ascii=False))
+    elif a.cmd == "features":
+        from . import features, features_build, settings
+        settings.load(a.settings)
+        if a.step != "plan" and not a.file:
+            p.error(f"features {a.step} needs a script file")
+        db = features.load_db(a.db)
+        res = (features.plan(db, a.format, a.media) if a.step == "plan" else features.check_file(a.file, a.db) if a.step == "check" else
+               features_build.build(json.loads(open(a.file).read()), db, backend=a.backend, requested=a.requested))
+        print(json.dumps(res, indent=1, ensure_ascii=False))
+        if a.step != "plan" and (res.get("problems")):
+            return 1
     elif a.cmd == "news":
         from . import news, news_build, settings
         settings.load(a.settings)

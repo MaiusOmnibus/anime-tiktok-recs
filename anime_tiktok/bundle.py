@@ -53,8 +53,9 @@ def build(project: str, ids: dict | None = None) -> dict:
         "caption": (ready / "caption.txt").read_text(), "instagram": (ready / "instagram.txt").read_text(),
         "slides": slides, "spares": spares, "sent": {},
     }
-    if rec.get("news"):
-        doc["news"] = rec["news"]
+    for kind in ("news", "feature"):
+        if rec.get(kind):
+            doc[kind] = rec[kind]
     if (info / "opening_base.jpg").exists():
         doc["openingBase"] = put(info / "opening_base.jpg", "opening_base.jpg")
     if (ready / "short.mp4").exists():

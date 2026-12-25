@@ -14,6 +14,9 @@ DEFAULTS = {
     "openingSlide": True,
     "closingSlide": True,
     "disabledCategories": [],
+    # other formats (formats.py, features.py)
+    "featuresOn": True,
+    "featureShare": 65,         # percent of automatic posts that use them; the rest are recommendations
     # news module (news.py)
     "newsOn": True,
     "newsAutoPost": True,       # queue finished news posts; off = leave them ready on the dashboard

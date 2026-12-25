@@ -71,7 +71,8 @@ def build(project: str, heading: str | None = None) -> Path:
     # the opening (00) and closing (99) slides are for swiping; the video has its own heading
     cards = [c for c in sorted(folder.glob("[0-9][0-9]_*.jpg")) if c.name[:2] not in ("00", "99")]
     record = drive.STAGING_ROOT / "Anime Information" / project / "project.json"
-    news = record.exists() and json.loads(record.read_text()).get("news")
+    saved = json.loads(record.read_text()) if record.exists() else {}
+    news = saved.get("news") or saved.get("feature")
     if news:                     # the headline slide is part of the story
         cards = [c for c in sorted(folder.glob("[0-9][0-9]_*.jpg")) if c.name[:2] != "99"]
     if not cards:

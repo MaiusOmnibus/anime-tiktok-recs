@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from . import info as info_mod, media as media_mod
+from . import formats, info as info_mod, media as media_mod
 
 ANY = ("anime", "manga", "manhwa", "manhua")
 COMICS = media_mod.COMICS
@@ -267,4 +267,4 @@ LABELS = {"overpowered-mc": "Overpowered main characters", "dungeon-system": "Du
 def catalog() -> list[dict]:
     """The regular and themed categories, for the dashboard."""
     return [{"key": c.key, "label": LABELS.get(c.key, c.key.replace("-", " ").capitalize()), "media": list(c.media),
-             "mixed": set(c.media) == set(ANY) and not c.special} for c in CORE + THEMES]
+             "mixed": set(c.media) == set(ANY) and not c.special} for c in CORE + THEMES] + formats.catalog()

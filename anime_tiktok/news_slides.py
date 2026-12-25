@@ -108,14 +108,14 @@ def _card(canvas: Image.Image, art: Image.Image, box: tuple[int, int, int, int])
     canvas.paste(img, (x, y))
 
 
-def _chip(canvas: Image.Image, text: str, y: int, x: int | None = None) -> int:
+def _chip(canvas: Image.Image, text: str, y: int, x: int | None = None, accent=SUN, ink=INK) -> int:
     """A yellow label. Returns the y just below it."""
     f = _big(46)
     w = f.getlength(text.upper()) + 52
     x = MID - w / 2 if x is None else x
     d = ImageDraw.Draw(canvas)
-    d.rectangle([x, y, x + w, y + 74], fill=SUN)
-    d.text((x + w / 2, y + 37), text.upper(), font=f, fill=INK, anchor="mm")
+    d.rectangle([x, y, x + w, y + 74], fill=accent)
+    d.text((x + w / 2, y + 37), text.upper(), font=f, fill=ink, anchor="mm")
     return y + 74
 
 

@@ -101,6 +101,8 @@ def plain(text: str) -> str:
 def page_text(url: str) -> str | None:
     """An article's words, or None if this session can't read it. Some sites (Crunchyroll) send an almost empty page
     that only a browser fills in; that says nothing about the article, so it counts as unread, not as a mismatch."""
+    if host(url).endswith("myanimelist.net"):      # its terms forbid automated reading of pages (its news feed is fine)
+        return None
     r = _get(url)
     text = plain(r.text) if r is not None else ""
     return text if len(text) >= 600 else None
