@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,6 +15,10 @@ from . import anilist, caption as caption_mod, comics, compose, config, drive, \
 CREDIT = "Artwork: official key visuals and covers listed on AniList. All rights belong to their owners."
 TAGS = {"new-season": "newseason", "adaptation": "animeadaptation", "trailer": "animetrailer", "movie": "animemovie",
         "delay": "animedelay", "upcoming": "upcominganime"}
+
+
+class NoArt(ValueError):
+    """The series has no official picture that is large enough."""
 
 
 def art_for(entry: dict | None, folder: Path) -> tuple[Image.Image | None, Image.Image | None, list[dict]]:
@@ -38,8 +43,28 @@ def art_for(entry: dict | None, folder: Path) -> tuple[Image.Image | None, Image
         found[kind] = img
         used.append({"file": dest.name, "source_url": url, "source_type": kind, "anilist_id": entry["id"], "permission": comics.PERMISSION})
     if not found.get("official_cover"):
-        raise ValueError(f"No usable official art for {entry['title']['romaji']}")
+        raise NoArt(f"No usable official art for {entry['title']['romaji']}")
     return found["official_cover"], found.get("official_banner"), used
+
+
+def news_art(entry: dict | None, folder: Path) -> tuple[Image.Image | None, Image.Image | None, list[dict]]:
+    """art_for, or the same from the direct sequel or prequel when the entry's own cover is missing or too small."""
+    try:
+        return art_for(entry, folder)
+    except NoArt as e:
+        edges = (entry.get("relations") or {}).get("edges") or []
+        for kind in ("SEQUEL", "PREQUEL"):
+            for node in (x["node"] for x in edges if x["relationType"] == kind and x["node"]["type"] == entry["type"]):
+                other = anilist.get_media(node["id"])
+                if not other or other.get("isAdult") or "Ecchi" in (other.get("genres") or []):
+                    continue
+                shutil.rmtree(folder, ignore_errors=True)       # the files have the same names
+                try:
+                    return art_for(other, folder)
+                except NoArt:
+                    continue
+        shutil.rmtree(folder, ignore_errors=True)
+        raise e
 
 
 def _credit(s: dict) -> str:
@@ -80,10 +105,27 @@ def build(db_path: str | None, now: datetime | None = None, backend: str = "mani
     now = now or datetime.now(timezone.utc)
     local = config.OUTPUT_DIR / "news" / "db.json"
     db = {**news.load_db(db_path), **news.load_db(str(local))}
-    due = {"post": force, "why": "asked for"} if force else news.plan(db, now, room)
+    skipped: dict[str, str] = {}                  # stories without usable art; only this run leaves them out
+    while True:
+        due = {"post": force, "why": "asked for"} if force else news.plan(db, now, room, skip=set(skipped))
+        if not due["post"]:
+            return {"built": None, "why": due["why"], "skipped": skipped}
+        try:
+            return {**_build(due, db, now, backend), "skipped": skipped}
+        except StoryWithoutArt as e:
+            if force:
+                raise
+            skipped[e.key] = str(e)
+
+
+class StoryWithoutArt(NoArt):
+    def __init__(self, key: str, why: str):
+        super().__init__(why)
+        self.key = key
+
+
+def _build(due: dict, db: dict, now: datetime, backend: str) -> dict:
     post = due["post"]
-    if not post:
-        return {"built": None, "why": due["why"]}
     S = drive.ensure_staging()
     title = post["title"]
     items = [(k, db[k]) for k in post["stories"]]
@@ -91,13 +133,11 @@ def build(db_path: str | None, now: datetime | None = None, backend: str = "mani
         title = "The Biggest Anime and Manga News This Week"
     project = pipeline.project_name(f"News - {title}", now.astimezone(news.ZONE).date())
     done, ready, info = S / "Finished Images" / project, S / "Ready to Post" / project, S / "Anime Information" / project
-    for d in (done, ready, info):
-        d.mkdir(parents=True, exist_ok=True)
     shots = S / "Original Screenshots" / project
     slides, art_log, series = [], [], []
 
     def art(entry, name):
-        cover, banner, used = art_for(entry, shots / re.sub(r"\W+", "_", name)[:60])
+        cover, banner, used = news_art(entry, shots / re.sub(r"\W+", "_", name)[:60])
         art_log.extend({"series": name, **u} for u in used)
         return cover, banner
 
@@ -106,10 +146,34 @@ def build(db_path: str | None, now: datetime | None = None, backend: str = "mani
         series.append({"title": name, "media": media_mod.of(entry).key if entry else "anime", "anilist_id": (entry or {}).get("id"),
                        "year": None, "facts": facts, "genres": [], "synopsis": text, "url": url, "file": path.name})
 
+    # all the art first, so a story without any leaves nothing half made
+    arts = {}
+    for i, (key, s) in enumerate(items, 1):
+        entry = anilist.get_media(s["anilist_id"]) if s["anilist_id"] else None
+        try:
+            arts[key] = (entry, *art(entry, s["series"] or ("news" if post["type"] == "single" else f"story {i}")))
+        except NoArt as e:
+            shutil.rmtree(shots, ignore_errors=True)
+            raise StoryWithoutArt(key, str(e)) from e
+    entries = []
+    if post["type"] == "upcoming":
+        for m in news.upcoming(post["year"], post["month"], 10):     # most followed first; spares for any without art
+            if len(entries) == 5:
+                break
+            try:
+                arts[m["id"]] = art(m, _name(m))
+            except NoArt:
+                continue
+            entries.append(m)
+        if len(entries) < 5:
+            shutil.rmtree(shots, ignore_errors=True)
+            return {"built": None, "why": "fewer than 5 verified releases with official art next month"}
+    for d in (done, ready, info):
+        d.mkdir(parents=True, exist_ok=True)
+
     if post["type"] == "single":
         key, s = items[0]
-        entry = anilist.get_media(s["anilist_id"]) if s["anilist_id"] else None
-        cover, banner = art(entry, s["series"] or "news")
+        entry, cover, banner = arts[key]
         slides.append(sl.headline_slide(cover, _chip(s), s["headline"], _when(s), _credit(s), done / "00_Headline.png"))
         label = "What we know"
         p = sl.facts_slide(banner or cover, label, [s["summary"], *s["details"]], _credit(s), done / "01_Facts.png")
@@ -121,13 +185,10 @@ def build(db_path: str | None, now: datetime | None = None, backend: str = "mani
         last = cover
         sources = list(dict.fromkeys(x["publisher"] for x in s["sources"]))
     elif post["type"] == "upcoming":
-        entries = news.upcoming(post["year"], post["month"])
-        if len(entries) < 5:
-            return {"built": None, "why": "fewer than 5 verified releases next month"}
         entries.sort(key=lambda m: m["startDate"]["day"])
         covers, lines = [], []
         for i, m in enumerate(entries, 1):
-            cover, _ = art(m, _name(m))
+            cover, _ = arts[m["id"]]
             covers.append(cover)
             when = f"Premieres: {news.release_text(m['startDate'])}"
             studio = ", ".join(n["name"] for n in m["studios"]["nodes"][:2])
@@ -141,8 +202,7 @@ def build(db_path: str | None, now: datetime | None = None, backend: str = "mani
     else:
         covers, lines = [], []
         for i, (key, s) in enumerate(items, 1):
-            entry = anilist.get_media(s["anilist_id"]) if s["anilist_id"] else None
-            cover, _ = art(entry, s["series"] or f"story {i}")
+            entry, cover, _ = arts[key]
             covers.append(cover)
             p = sl.story_slide(cover, _chip(s), s["headline"], s["summary"], _when(s), _credit(s), done / f"{i:02d}_Story.png")
             record(p, s["series"] or s["headline"], entry, _when(s), s["summary"], s["sources"][0]["url"])

@@ -430,8 +430,9 @@ def upcoming(year: int, month: int, n: int = 5) -> list[dict]:
             and m.get("trailer") and any(l["type"] == "INFO" for l in m["externalLinks"] or [])][:n]
 
 
-def plan(db: dict, now: datetime | None = None, room: bool = True) -> dict:
-    """The one news post that is due now, or why there is none. `room`: news is still under its share of the week (priorities.py)."""
+def plan(db: dict, now: datetime | None = None, room: bool = True, skip: set[str] = frozenset()) -> dict:
+    """The one news post that is due now, or why there is none. `room`: news is still under its share of the week (priorities.py).
+    `skip`: stories that can't be used in this run."""
     now = now or datetime.now(timezone.utc)
     local, c = now.astimezone(ZONE), settings.current
     if not c["newsOn"]:
@@ -442,7 +443,7 @@ def plan(db: dict, now: datetime | None = None, room: bool = True) -> dict:
     if made >= c["newsPerDay"]:
         return {"post": None, "why": f"already made {made} news posts today"}
     age = lambda s: (today - date.fromisoformat(s["announced"])).days
-    ranked = sorted(live.items(), key=lambda kv: -kv[1]["score"])
+    ranked = sorted(((k, s) for k, s in live.items() if k not in skip), key=lambda kv: -kv[1]["score"])
     fresh = [(k, s) for k, s in ranked if age(s) <= FRESH_DAYS and not s.get("posts")]
 
     recent = {i for p in done.values() if p["type"] == "single" and (now - datetime.fromisoformat(p["createdAt"])).days < 3

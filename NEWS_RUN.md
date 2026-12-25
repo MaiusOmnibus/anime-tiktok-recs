@@ -12,7 +12,8 @@ Ids for the dashboard, Buffer organization and channels are in the table at the 
 - Quote only words you actually saw: an article's own headline or a sentence from it. Never quote a search tool's summary.
 - Write only what the quotes say. `news check` catches wrong dates, numbers, seasons and series, but not every loose claim.
 - A story that `news check` refuses is not posted. Fix a real mistake once; never reword a quote to make it pass.
-- Only official art from the series' own AniList entry. The code does this; add no other images.
+- Only official art from the series' own AniList entry, or from its direct sequel or prequel when its own cover is missing or too
+  small. The code does this; add no other images.
 - Never `shareNow`. Never edit or delete existing Buffer posts, Drive files or history.
 
 ## 1. Setup
@@ -59,6 +60,7 @@ python -m anime_tiktok news build --db output/news_db.txt --posts output/posts_d
 ```
 It picks at most one post: a major story, the Sunday recap, next month's releases (last week of the month), or the evening
 summary (from 5 pm Chicago, 3 or more stories). `built: null` means nothing is due: stop here.
+Stories under `skipped` had no usable official art. They are only left out of this run; that is not a failure.
 
 News has a share of the week's posts (`priorities.py`). Once it has had that, only major breaking news still gets a post; other stories wait for a recap.
 Never make a post just to fill the share: the daily run gives unused room to the other categories.
