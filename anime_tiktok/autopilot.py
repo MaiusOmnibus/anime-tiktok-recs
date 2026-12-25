@@ -470,10 +470,10 @@ def run(research: str | None = None, category: str | None = None, backend: str =
             continue
         first = []
         for pick in (res.get("picks") or []) if mine else []:
-            media, why = check_pick(pick, cat, exclude | {i for m in first for i in info_mod.franchise_ids(m)}, media)
-            pipeline.log(f"  {'✓' if media else '✗'} {pick.get('title')}{': ' + why if why else ''}")
-            if media:
-                first.append(media)
+            found, why = check_pick(pick, cat, exclude | {i for m in first for i in info_mod.franchise_ids(m)}, media)
+            pipeline.log(f"  {'✓' if found else '✗'} {pick.get('title')}{': ' + why if why else ''}")
+            if found:
+                first.append(found)
         title = make_title(cat, extra, posts, rng, res.get("title") if mine else None, media)
         done = _build(cat, extra, title, first, exclude, backend, media)
         if done:
