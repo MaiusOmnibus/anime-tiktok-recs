@@ -52,6 +52,9 @@ If there is nothing to make, skip to step 7.
 Posts with a `news` field belong to `NEWS_RUN.md`. They never count here, and this run never makes news.
 
 ## 4. Make one post (repeat for each)
+**First, which kind.** If the request's `category` starts with `feature:`, or for every automatic post, follow `FEATURES.md`. Its plan step decides
+between the other formats and a recommendation. When it answers `recommendation`, and for all other requests, continue here.
+
 **a. See what is next**
 ```bash
 python -m anime_tiktok plan --settings output/settings.json [--media manhwa] [--category regression]

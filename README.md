@@ -61,6 +61,25 @@ python -m anime_tiktok auto      # build it, no input needed
 * The rotation is read from `data/history.json`, which now also stores each entry's `category`. Anime
   in the history are never used again.
 
+## Characters, hidden details, manga vs anime, explained, similar series
+
+28 more formats, as 1080×1920 slides, in rotation with the recommendations.
+```bash
+python -m anime_tiktok features plan  --db FILE               # what comes next, with ideas
+python -m anime_tiktok features check script.json --db FILE   # refuses what its sources don't support
+python -m anime_tiktok features build script.json --db FILE
+python -m unittest tests.test_features
+```
+| Module | Does |
+|---|---|
+| `formats.py` | The formats: group, layout, and whether they state facts or opinions |
+| `features.py` | Rotation, ideas, checks, repeats |
+| `feature_slides.py`, `features_build.py` | Layouts, pictures, captions, records |
+
+`featureShare` (dashboard) is the percent of automatic posts that use them. Groups take turns, then formats within a group, across media types,
+popular/underrated/trending and old/new series. A series rests 14 days, and the same format on it 120. Similar-series picks go into the shared history,
+so nothing is recommended twice. The scheduled run follows `FEATURES.md`.
+
 ## News
 
 Anime, manga, manhwa and manhua news as 1080×1920 slides, next to the recommendations and without touching them.
