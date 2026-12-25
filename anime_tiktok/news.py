@@ -43,6 +43,7 @@ BAIT = (r"you won'?t believe|shock|insane|mind.?blow|gone wrong|no one expected|
 RUMOR_WORDS = r"\brumou?r|\bleak|reportedly|allegedly|insider|unconfirmed|speculat"
 FRESH_DAYS, KEEP_DAYS = 3, 7               # a single story / a recap may be this old
 BREAKING = 45                              # importance needed for a post of its own
+MAJOR = 60                                 # and, while a day old at most, to go out even when news has had its share of the week
 LIMITS = {"headline": 70, "summary": 220, "detail": 110}
 
 
@@ -429,8 +430,8 @@ def upcoming(year: int, month: int, n: int = 5) -> list[dict]:
             and m.get("trailer") and any(l["type"] == "INFO" for l in m["externalLinks"] or [])][:n]
 
 
-def plan(db: dict, now: datetime | None = None) -> dict:
-    """The one news post that is due now, or why there is none."""
+def plan(db: dict, now: datetime | None = None, room: bool = True) -> dict:
+    """The one news post that is due now, or why there is none. `room`: news is still under its share of the week (priorities.py)."""
     now = now or datetime.now(timezone.utc)
     local, c = now.astimezone(ZONE), settings.current
     if not c["newsOn"]:
@@ -448,8 +449,11 @@ def plan(db: dict, now: datetime | None = None) -> dict:
               for k in p["stories"] for i in live.get(k, {}).get("franchise") or []}
     for k, s in fresh:
         urgent = s["event"] in ("delay", "cancellation")
-        if s["score"] >= BREAKING and (urgent or not recent & set(s["franchise"])):
-            return {"post": {"type": "single", "key": f"single:{k}", "title": s["headline"], "stories": [k]}, "why": "major story"}
+        if s["score"] >= BREAKING and (room or (s["score"] >= MAJOR and age(s) <= 1)) and (urgent or not recent & set(s["franchise"])):
+            return {"post": {"type": "single", "key": f"single:{k}", "title": s["headline"], "stories": [k]},
+                    "why": "major story" if room else "breaking news, ahead of the usual shares"}
+    if not room:
+        return {"post": None, "why": "news has had its share of this week, and nothing major broke"}
     week = f"weekly:{today.isocalendar().year}-W{today.isocalendar().week:02d}"
     keys = {p["key"] for p in done.values()}
     if c["newsWeekly"] and today.weekday() == 6 and local.hour >= 10 and week not in keys:

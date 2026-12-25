@@ -17,7 +17,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import anilist, autopilot, categories, config, formats, history, info as info_mod, media as media_mod, news, \
-    news_sources as src, settings
+    news_sources as src, priorities, settings
 from .news import _norm
 
 # Reference works. Two of them must agree, unless an official or news source, or AniList's own text, backs the claim.
@@ -352,30 +352,26 @@ def _off(f: formats.Format) -> bool:
     return f.category in settings.current["disabledCategories"]
 
 
-def plan(db: dict, want: str | None = None, media: str | None = None, now: datetime | None = None, ideas: bool = True) -> dict:
+def plan(db: dict, want: str | None = None, media: str | None = None, now: datetime | None = None, ideas: bool = True,
+         made: list[dict] | None = None, skip: set[str] = frozenset()) -> dict:
+    """`made`: the dashboard's posts (priorities.load_posts), which decide the category. Within it, formats take turns."""
     now, cfg, past = now or datetime.now(timezone.utc), settings.current, posts(db)
     rng = random.Random(f"{now.date()}/{len(past)}")
+    pick = {}
     if not want:
-        if not cfg["featuresOn"]:
-            return {"make": "recommendation", "why": "the other formats are switched off"}
-        # keep the chosen share over recent automatic posts, counted from when the formats started
-        start = past[0]["createdAt"][:10] if past else now.date().isoformat()
-        recs = len({e["project"] for e in history.load() if e["date"] >= start and not str(e.get("category", "")).startswith("feature:")})
-        auto = [p for p in past if not p.get("requested")]
-        if len(auto) >= cfg["featureShare"] / 100 * (len(auto) + recs + 1):
-            return {"make": "recommendation", "why": f"{len(auto)} of {len(auto) + recs} recent posts used the other formats"}
+        pick = priorities.choose(made or [], now, skip)
+        if not pick["group"]:
+            return {"make": "recommendation", **pick}
     if want:
         f = formats.FORMATS.get(want.removeprefix("feature:"))
         if not f:
             raise ValueError(f"unknown format {want!r}")
     else:
-        open_ = [x for x in formats.FORMATS.values() if not _off(x) and (not media or media == "mixed" or media in x.media)]
-        if not open_:
-            return {"make": "recommendation", "why": "every other format is switched off"}
-        last_g = {p["group"]: i for i, p in enumerate(past)}
         last_f = {p["format"]: i for i, p in enumerate(past)}
-        group = min({x.group for x in open_}, key=lambda g: (last_g.get(g, -1), rng.random()))
-        f = min((x for x in open_ if x.group == group), key=lambda x: (last_f.get(x.key, -1), rng.random()))
+        options = [x for x in formats.FORMATS.values() if x.group == pick["group"] and not _off(x) and (not media or media == "mixed" or media in x.media)]
+        if not options:
+            return {"make": "recommendation", **pick, "why": "no format there fits that media type"}
+        f = min(options, key=lambda x: (last_f.get(x.key, -1), rng.random()))
     if not media:
         done = [p["media"] for p in past if p["media"] != "mixed"][-24:]
         total = sum(v for k, v in cfg["mix"].items() if k in f.media) or 1
@@ -385,6 +381,7 @@ def plan(db: dict, want: str | None = None, media: str | None = None, now: datet
     tier, era = ("popular", "underrated", "trending")[n % 3], ("new-gen", "any", "old-gen")[(n + n // 3) % 3]       # all nine mixes in turn
     out = {"make": "feature", "format": f.key, "category": f.category, "group": f.group, "shape": f.shape, "stance": f.stance, "media": media,
            "guide": f.guide, "example_title": f.example, "slides": COUNT[f.shape], "must_declare_spoilers": f.spoil, "angle": {"reach": tier, "era": era},
+           **{k: v for k, v in pick.items() if k != "group"},
            "recent_posts": [p["title"] for p in past[-15:]], "recent_series": sorted({s for p in past[-15:] for s in p["seriesNames"]})}
     if ideas:
         out["ideas"] = subjects(media, tier, era, past, now, rng)

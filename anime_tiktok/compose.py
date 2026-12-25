@@ -208,11 +208,23 @@ def _dark(img: Image.Image, keep: float) -> Image.Image:
     return Image.blend(Image.new("RGB", img.size, (8, 8, 12)), img, keep)
 
 
-def opening_base(slides: list[Path]) -> Image.Image:
-    """The picture behind the opening title: a strip from each slide in the post."""
+CLEAR = 460        # the top of a card, above its title
+
+
+def opening_base(slides: list[Path], style: str = "strips") -> Image.Image:
+    """The picture behind the opening title: a strip from each slide, or large pieces of two ("duo") or four ("mosaic")."""
     n = len(slides)
     canvas = Image.new("RGB", (W, H))
-    for i, p in enumerate(slides):
+    across = {"duo": 1, "mosaic": 2}.get(style, 0)
+    if n < across * 2:
+        across = 0
+    cw = W // across if across else W
+    for i, p in enumerate(slides[:across * 2]):
+        img = Image.open(p).convert("RGB")
+        w = round(cw * CLEAR / HALF)
+        x = max(range(0, W - w + 1, 30), key=lambda x: _detail(img.crop((x, 0, x + w, CLEAR))))
+        canvas.paste(img.crop((x, 0, x + w, CLEAR)).resize((cw, HALF), Image.LANCZOS), (i % across * cw, i // across * HALF))
+    for i, p in enumerate(slides if not across else []):
         y0, y1 = H * i // n, H * (i + 1) // n
         img = Image.open(p).convert("RGB")
         # the title sits on the middle of a slide, so take the strip from the clear part above or below it

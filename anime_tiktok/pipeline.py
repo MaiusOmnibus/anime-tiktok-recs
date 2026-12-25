@@ -9,7 +9,7 @@ from datetime import date
 from pathlib import Path
 
 from . import caption as caption_mod
-from . import comics, compose, config, drive, history, info as info_mod, screenshots, topic as topic_mod
+from . import comics, compose, config, drive, history, info as info_mod, priorities, screenshots, topic as topic_mod
 
 
 def log(msg: str) -> None:
@@ -157,7 +157,8 @@ def finish(project: str, topic: str, mode: str, terms: list[str], results: list[
     from PIL import Image
     extra = []
     if opening:
-        base = compose.opening_base([r["image"] for r in results])
+        look = priorities.visual("list", "strips")
+        base = compose.opening_base([r["image"] for r in results], look)
         base.save(info_dir / "opening_base.jpg", quality=92)      # lets the dashboard redraw an edited title
         extra.append(compose.opening_slide(base, topic, len(results), results[0]["image"].parent / "00_Opening.png"))
     if closing:
@@ -179,7 +180,7 @@ def finish(project: str, topic: str, mode: str, terms: list[str], results: list[
         "anime": [{"title": i.display_title, "anilist_id": i.anilist_id, "episodes": i.episodes,
                    "genre": i.primary_genre, "genres": i.prominent_genres, "year": i.release_year, "status": i.status_label}
                   for i in infos],
-        "images": [str(r["image"]) for r in results],
+        "images": [str(r["image"]) for r in results], **({"visual": look} if opening else {}),
         "caption": cap,
     }
     (info_dir / "project.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False))

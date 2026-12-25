@@ -75,11 +75,12 @@ def _caption(title: str, lines: list[str], sources: list[str], question: str, ki
     return {"caption": body + "\n\n" + " ".join(allt), "hashtags": allt, "instagram": body + "\n\n" + " ".join(general)}
 
 
-def build(db_path: str | None, now: datetime | None = None, backend: str = "manifest", force: dict | None = None) -> dict:
+def build(db_path: str | None, now: datetime | None = None, backend: str = "manifest", force: dict | None = None,
+          room: bool = True) -> dict:
     now = now or datetime.now(timezone.utc)
     local = config.OUTPUT_DIR / "news" / "db.json"
     db = {**news.load_db(db_path), **news.load_db(str(local))}
-    due = {"post": force, "why": "asked for"} if force else news.plan(db, now)
+    due = {"post": force, "why": "asked for"} if force else news.plan(db, now, room)
     post = due["post"]
     if not post:
         return {"built": None, "why": due["why"]}

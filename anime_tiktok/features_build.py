@@ -10,7 +10,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import bundle, caption as caption_mod, comics, drive, feature_slides as fs, features, formats, history, http, info as info_mod, \
-    media as media_mod, news, news_build, pipeline, screenshots
+    media as media_mod, news, news_build, pipeline, screenshots, priorities
 from .news_slides import H, W
 
 FOOT = {"opinion": "Opinion, not fact"}
@@ -105,7 +105,8 @@ def _make(c, f, db, now, backend, requested, S, project, done, ready, info, shot
         d.mkdir(parents=True, exist_ok=True)
     _, accent, save_for = formats.GROUPS[f.group]
     art, count = Art(shots), len(features.posts(db))
-    flip, style = count % 2 == 1, count % 3
+    flip, looks = count % 2 == 1, priorities.VISUALS["feature"]
+    style = looks.index(priorities.visual("feature", looks[count % 3]))
     out: list[tuple[Path, str, str, str]] = []           # file, name, text, link
     slides, found, subject, n = c["slides"], c["found"], c["subject"], len(c["slides"])
     own = [art.of(k, r) for k, r in found]
@@ -178,7 +179,8 @@ def _make(c, f, db, now, backend, requested, S, project, done, ready, info, shot
         own = [art.cover(m) for m in c["picks"]]
 
     pics = list({id(p): p for p in own if p is not None}.values()) or pool        # each picture once
-    head = fs.opening(pics if f.shape != "points" or len(pics) > 1 or star else [*pics, *pool][:4], style, formats.GROUPS[f.group][0],
+    shown = pics if f.shape != "points" or len(pics) > 1 or star else [*pics, *pool][:4]
+    head = fs.opening(shown, style, formats.GROUPS[f.group][0],
                       c["title"], c["hook"] if f.shape != "versus" else "", accent, done / "00_Opening.png")
     sources = list(dict.fromkeys(s["publisher"] for s in c["sources"]))
     note = " ".join(x for x in ({"opinion": "Picks and verdicts are opinions."}.get(f.stance, ""),
@@ -198,6 +200,7 @@ def _make(c, f, db, now, backend, requested, S, project, done, ready, info, shot
     series = [{"title": name, "media": c["media"] if c["media"] != "mixed" else "anime", "anilist_id": None, "year": None, "facts": "", "genres": [],
                "synopsis": text, "url": url, "file": p.name} for p, name, text, url in out]
     summary = {"project": project, "topic": c["title"], "mode": "feature", "media": c["media"], "category": f.category, "question": f.question,
+               "visual": looks[style] if len(shown) > 1 else "card" if shown else "words",
                "feature": {"format": f.key, "stance": f.stance, "spoilers": c["spoilers"], "sources": rec["sources"]}, "spares": [], "series": series,
                "images": [str(head), *(str(x[0]) for x in out), str(end)], "caption": cap, "art": art.log, "evidence": c["sources"]}
     (info / "project.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False))

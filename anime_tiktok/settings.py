@@ -16,7 +16,9 @@ DEFAULTS = {
     "disabledCategories": [],
     # other formats (formats.py, features.py)
     "featuresOn": True,
-    "featureShare": 65,         # percent of automatic posts that use them; the rest are recommendations
+    # aims over a rolling week, in percent (priorities.py). Recommendations include similar-series posts
+    "targets": {"recommend": 45, "news": 20, "character": 10, "explained": 10, "details": 10, "adaptation": 5},
+    "adjustWeekly": True,       # let the weekly review move them towards what performs better
     # news module (news.py)
     "newsOn": True,
     "newsAutoPost": True,       # queue finished news posts; off = leave them ready on the dashboard
@@ -28,6 +30,8 @@ DEFAULTS = {
     "newsTiming": "queue",      # "queue" = next free Buffer slot, "soon" = its own time, minutes after it is made
 }
 current = json.loads(json.dumps(DEFAULTS))
+learned: dict = {}               # priorities/main on the dashboard, see priorities.py
+learned_version: int | None = None
 
 
 def load(path: str | None) -> dict:
@@ -37,8 +41,25 @@ def load(path: str | None) -> dict:
         for k, default in DEFAULTS.items():
             v = saved.get(k)
             if type(v) is type(default):
-                current[k] = {**default, **{a: max(0, b) for a, b in v.items() if a in default}} \
+                current[k] = {**default, **{a: max(0, b) for a, b in v.items() if a in default and type(b) in (int, float)}} \
                     if isinstance(default, dict) else v
-        if not sum(current["mix"].values()):
-            current["mix"] = dict(DEFAULTS["mix"])
+        for k in ("mix", "targets"):
+            if not sum(current[k].values()):
+                current[k] = dict(DEFAULTS[k])
+        _load_learned(Path(path).with_name("priorities.json"))
     return current
+
+
+def _load_learned(path: Path) -> None:
+    """What the weekly reviews learned: the saved db_get answer, or just its data. Nothing usable there means the owner's targets."""
+    global learned_version
+    learned.clear()
+    learned_version = None
+    try:
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return
+    if isinstance(doc, dict):
+        learned_version = doc.get("version") if isinstance(doc.get("version"), int) else None
+        doc = doc.get("data", doc)
+        learned.update(doc if isinstance(doc, dict) else {})

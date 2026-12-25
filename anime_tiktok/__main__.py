@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import sys
+from datetime import datetime, timezone
 
 from . import media as media_mod
 
@@ -59,6 +60,8 @@ def main(argv=None):
     ft.add_argument("file", nargs="?", help="script.json, for check and build")
     ft.add_argument("--db", help="the dashboard's features collection, as saved by db_list")
     ft.add_argument("--settings", help="JSON file with the dashboard's settings")
+    ft.add_argument("--posts", help="the dashboard's posts collection; it decides which category comes next")
+    ft.add_argument("--skip", nargs="*", default=[], help="categories to pass over, when nothing could be verified for them")
     ft.add_argument("--format", help="plan one format, for a request")
     ft.add_argument("--media", choices=media_mod.KINDS)
     ft.add_argument("--requested", action="store_true", help="the owner asked for it, so it doesn't count in the rotation")
@@ -69,6 +72,12 @@ def main(argv=None):
     nw.add_argument("--db", help="the dashboard's news collection, as saved by db_list")
     nw.add_argument("--settings", help="JSON file with the dashboard's settings")
     nw.add_argument("--backend", default=default_backend, choices=["api", "local", "manifest"])
+    nw.add_argument("--posts", help="the dashboard's posts collection, to keep news to its share of the week")
+    pr = sub.add_parser("priorities", help="how posts are shared out between the categories")
+    pr.add_argument("step", choices=["today", "review"])
+    pr.add_argument("--posts", required=True, help="the dashboard's posts collection, as saved by db_list")
+    pr.add_argument("--metrics", nargs="+", help="for review: saved answers of Buffer's list_posts with includeMetrics")
+    pr.add_argument("--settings", help="JSON file with the dashboard's settings; priorities.json is read from beside it")
     sub.add_parser("history-records", help="past posts as files for the dashboard")
     sub.add_parser("catalog", help="the category list for the dashboard, as JSON")
     sub.add_parser("history", help="list previously used anime")
@@ -99,23 +108,31 @@ def main(argv=None):
         res = pipeline.run_titles(a.titles, topic, a.backend)
         print(json.dumps({k: v for k, v in res.items() if k != "caption"}, indent=2, ensure_ascii=False))
     elif a.cmd == "features":
-        from . import features, features_build, settings
+        from . import features, features_build, priorities, settings
         settings.load(a.settings)
         if a.step != "plan" and not a.file:
             p.error(f"features {a.step} needs a script file")
         db = features.load_db(a.db)
-        res = (features.plan(db, a.format, a.media) if a.step == "plan" else features.check_file(a.file, a.db) if a.step == "check" else
+        res = (features.plan(db, a.format, a.media, made=priorities.load_posts(a.posts), skip=set(a.skip)) if a.step == "plan" else features.check_file(a.file, a.db) if a.step == "check" else
                features_build.build(json.loads(open(a.file).read()), db, backend=a.backend, requested=a.requested))
         print(json.dumps(res, indent=1, ensure_ascii=False))
         if a.step != "plan" and (res.get("problems")):
             return 1
     elif a.cmd == "news":
-        from . import news, news_build, settings
+        from . import news, news_build, priorities, settings
         settings.load(a.settings)
+        room = not a.posts or priorities.news_room(priorities.load_posts(a.posts), datetime.now(timezone.utc))
         if a.step == "check" and not a.file:
             p.error("news check needs a stories file")
         res = (news.scan(a.db) if a.step == "scan" else news.check_file(a.file, a.db) if a.step == "check" else
-               news.plan(news.load_db(a.db)) if a.step == "plan" else news_build.build(a.db, backend=a.backend))
+               news.plan(news.load_db(a.db), room=room) if a.step == "plan" else news_build.build(a.db, backend=a.backend, room=room))
+        print(json.dumps(res, indent=1, ensure_ascii=False))
+    elif a.cmd == "priorities":
+        from . import priorities, settings
+        settings.load(a.settings)
+        if a.step == "review" and not a.metrics:
+            p.error("priorities review needs --metrics")
+        res = priorities.today(priorities.load_posts(a.posts)) if a.step == "today" else priorities.run_review(a.posts, a.metrics)
         print(json.dumps(res, indent=1, ensure_ascii=False))
     elif a.cmd == "short":
         from . import video

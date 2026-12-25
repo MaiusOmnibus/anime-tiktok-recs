@@ -15,7 +15,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import config, drive, history
+from . import config, drive, history, priorities
 
 
 def post_id(project: str) -> str:
@@ -53,6 +53,7 @@ def build(project: str, ids: dict | None = None) -> dict:
         "caption": (ready / "caption.txt").read_text(), "instagram": (ready / "instagram.txt").read_text(),
         "slides": slides, "spares": spares, "sent": {},
     }
+    doc["look"] = {"headline": priorities.headline_style(rec["topic"]), **({"visual": rec["visual"]} if rec.get("visual") else {})}
     for kind in ("news", "feature"):
         if rec.get(kind):
             doc[kind] = rec[kind]
